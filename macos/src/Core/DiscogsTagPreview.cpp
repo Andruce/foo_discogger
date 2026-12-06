@@ -48,9 +48,18 @@ void append_unique(std::vector<std::string>& output, const std::string& value) {
 }
 
 std::vector<std::string> artist_names(const std::vector<ArtistCredit>& artists) {
-    std::vector<std::string> values;
-    for (const auto& artist : artists) append_unique(values, artist.name);
-    return values;
+    std::string joined;
+    const ArtistCredit *previous = nullptr;
+    for (const auto& artist : artists) {
+        if (artist.name.empty()) continue;
+        if (!joined.empty() && previous != nullptr) {
+            joined += previous->join.empty() ? ", " : previous->join;
+        }
+        joined += artist.name;
+        previous = &artist;
+    }
+    return joined.empty() ? std::vector<std::string>{}
+                          : std::vector<std::string>{std::move(joined)};
 }
 
 std::vector<std::string> artist_ids(const std::vector<ArtistCredit>& artists) {
