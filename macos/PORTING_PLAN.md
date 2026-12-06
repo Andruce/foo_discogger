@@ -8,6 +8,8 @@ The first platform-independent C++ release model is now in place. Both direct lo
 
 A separate native track normalizer now converts those entries into discs and playable tracks. It handles explicit disc/track positions, common vinyl side notation (A1/B1/C1/D1), known format prefixes (for example CD1-01), headings, index/subtrack nesting, and hidden suffixes. Unknown position formats can be retained in source order with a warning, rather than being silently treated as confidently parsed. The release preview now uses the normalized disc structure. Focused C++ tests are included in the Apple Silicon workflow. This is still the foundation for matching/tagging, not the original tagging engine.
 
+The selected-file matching flow now opens a native AppKit editor after release normalization. It displays each selected file's title/artist, DISCNUMBER/TRACKNUMBER values, and duration next to a selector for normalized Discogs tracks. Users can override or clear assignments and restore the initial suggestion. The editor rejects duplicate targets and requires every selected file to have a unique assignment before confirmation. Confirmation is deliberately review-only at this stage: the mapping is shown to the user but is not persisted or applied to file metadata.
+
 ### Implemented in the first functional slice
 
 - Native Foundation HTTPS client for `GET /releases/{id}`.
@@ -64,14 +66,14 @@ These files currently include `stdafx.h` or use foobar2000 SDK interfaces. Each 
 - [x] Add focused native tests for multi-disc positions, vinyl sides, headings/indexes, artist inheritance, durations, and sequential fallback.
 - [x] Implement a platform-independent matching engine for duration matching, DISCNUMBER/TRACKNUMBER matching, strategy conflicts, and sequential-assumption fallback.
 - [x] Connect selected foobar2000 file metadata and durations to the matching engine and preview proposed mappings with diagnostics.
-- [ ] Add editable manual mappings and allow the user to resolve or override ambiguous matches.
+- [x] Add an AppKit editor for editable per-file manual mappings, duplicate-target prevention, and reset-to-suggestion. Accepted mappings are currently review-only and are not yet persisted.
 - [ ] Port tag mapping and multivalue formatting.
 - [ ] Add foobar2000 metadata write/update integration.
 
 ### Phase D — macOS integration and AppKit interface
 1. Preferences and OAuth setup / Keychain storage.
 2. Find Artist / Find Release.
-3. Track matching.
+3. Track matching (native assignment editor implemented; runtime verification pending).
 4. Tag mapping and preview.
 5. Artwork selection, download and writing.
 6. Context menus, history, help and import/export.
@@ -80,7 +82,7 @@ These files currently include `stdafx.h` or use foobar2000 SDK interfaces. Each 
 - Test OAuth identity, Discogs search, pagination, rate limiting and retries.
 - Test model parsing and track normalization against representative Discogs releases, including headings, indexes, subtracks, multi-disc releases, extra artist credits, Roman/alphabetic positions, and missing/irregular durations.
 - Test duration matching, DISCNUMBER/TRACKNUMBER matching, duplicate detection, strategy conflicts, and sequential fallback.
-- Test selected-file metadata capture and proposed mapping display in native foobar2000.
+- Test selected-file metadata capture and the editable AppKit mapping editor in native foobar2000, including duplicate prevention, reset, cancellation, and component unload.
 - Test exact release selection, user-corrected matching and multivalue tags.
 - Test write/update modes on copied test audio files.
 - Test artwork downloads and supported artwork types.
