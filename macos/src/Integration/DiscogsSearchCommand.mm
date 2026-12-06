@@ -8,6 +8,7 @@
 
 #include <cmath>
 #include <string>
+#include <utility>
 #include <vector>
 
 
@@ -722,8 +723,6 @@ ReadSelectedAudioMetadata(metadb_handle_list_cref selectedItems) {
 
     for (std::size_t i = 0; i < selectedItems.get_count(); ++i) {
         metadb_handle_ptr item = selectedItems[i];
-        if (item.is_empty()) continue;
-
         file_info_impl info;
         item->get_info(info);
 
