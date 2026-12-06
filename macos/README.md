@@ -2,7 +2,7 @@
 
 This directory contains the native macOS port of `foo_discogger`, separate from the existing Windows implementation.
 
-> **Port status: native API/search and initial release-domain layer.** The native component bundle and lifecycle load successfully. Discogs OAuth 1.0a authorization is implemented with credentials stored in macOS Keychain. The component can fetch releases by ID, search the Discogs release database with paginated native results, and parse selected releases into a platform-independent C++ model. The model captures release metadata, credits, labels, formats, identifiers, images, videos, and nested tracklist entries. Automatic/manual track matching, tag mapping and writing, artwork operations, preferences, and the remaining original workflows are still under development.
+> **Port status: native API/search and initial release-domain layer.** The native component bundle and lifecycle load successfully. Discogs OAuth 1.0a authorization is implemented with credentials stored in macOS Keychain. The component can fetch releases by ID, search the Discogs release database with paginated native results, and parse selected releases into a platform-independent C++ model. The model captures release metadata, credits, labels, formats, identifiers, images, videos, and nested tracklist entries. A track normalizer groups common CD and vinyl position schemes into discs, retains heading/index context, and is used in release previews. Automatic/manual matching, full legacy track-position handling, tag mapping and writing, artwork operations, preferences, and the remaining original workflows are still under development.
 
 ## Target
 
@@ -22,7 +22,7 @@ This directory contains the native macOS port of `foo_discogger`, separate from 
 
 Database search uses the authenticated `GET /database/search` endpoint with `type=release`, artist/release-title filters, and the `page` / `per_page` pagination parameters. Selecting a result fetches its full `/releases/{id}` record. Both requests send the component User-Agent and use the OAuth credentials from Keychain.
 
-The search and lookup UI previews release details from the shared native domain model. The model is the starting point for track matching and tag generation; it does not yet write metadata to foobar2000 files.
+The search and lookup UI previews release details from the shared native domain model and shows normalized discs/tracks. The normalizer has focused C++ tests run by Apple Silicon CI. Roman/alphabetic position normalization and the original hidden-track/format rules remain incomplete. The model is the starting point for track matching and tag generation; it does not yet write metadata to foobar2000 files.
 
 ## Local build
 
