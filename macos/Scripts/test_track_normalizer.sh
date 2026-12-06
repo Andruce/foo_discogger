@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROJECT_DIR="$(pwd)/macos"
+BUILD_DIR="$PROJECT_DIR/build/tests"
+mkdir -p "$BUILD_DIR"
+
+clang++ \
+  -std=c++20 \
+  -Wall -Wextra -pedantic \
+  -I "$PROJECT_DIR/src/Core" \
+  "$PROJECT_DIR/src/Core/DiscogsTrackNormalizer.cpp" \
+  "$PROJECT_DIR/Tests/DiscogsTrackNormalizerTests.cpp" \
+  -o "$BUILD_DIR/DiscogsTrackNormalizerTests"
+
+"$BUILD_DIR/DiscogsTrackNormalizerTests"
