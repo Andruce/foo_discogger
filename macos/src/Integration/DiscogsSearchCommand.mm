@@ -677,69 +677,41 @@ static NSMutableArray<DiscogsSearchWindowController *> *g_discogsSearchWindows =
 
 @end
 
-static BOOL g_discogsSearchShuttingDown = NO;
+struct SelectedAudioFileMetadata {
+    discogger::model::AudioTrackMetadata matching;
+    std::string title;
+    std::string artist;
+};
 
-static void CloseSearchWindowsOnMainThread(void) {
-    g_discogsSearchShuttingDown = YES;
-
-    // Avoid creating a copied NSCFArray during NSApplication shutdown. Remove
-    // one controller at a time, retaining it locally through AppKit teardown.
-    @autoreleasepool {
-        while (g_discogsSearchWindows.count != 0) {
-            DiscogsSearchWindowController *controller = g_discogsSearchWindows.lastObject;
-            [g_discogsSearchWindows removeLastObject];
-            // A user-closed window has already completed its AppKit teardown
-            // in windowWillClose:. Only windows still open need explicit close.
-            if (!controller.isWindowClosed) {
-                [controller closeForComponentUnload];
-            }
-        }
-    }
-
-    // Leave the now-empty registry alive until process teardown. In particular,
-    // do not release the global Foundation container while AppKit is unwinding.
+static NSString *TrackDisplayString(const std::string& value, NSString *fallback) {
+    NSString *string = [NSString stringWithUTF8String:value.c_str()];
+    return string.length != 0 ? string : fallback;
 }
 
-// Called from the foobar2000 initquit service before this component is unloaded.
-void DiscoggerCloseSearchWindows(void) {
-    if ([NSThread isMainThread]) {
-        CloseSearchWindowsOnMainThread();
-    } else {
-        dispatch_sync(dispatch_get_main_queue(), ^{
-            CloseSearchWindowsOnMainThread();
-        });
-    }
+static NSString *TrackDurationString(double seconds) {
+    if (!std::isfinite(seconds) || seconds < 0.0) return @"—";
+    const NSInteger rounded = (NSInteger)std::llround(seconds);
+    return [NSString stringWithFormat:@"%ld:%02ld",
+            (long)(rounded / 60), (long)(rounded % 60)];
 }
 
-static std::string SelectedMetadataValue(const file_info_impl& info, const char *field) {
-    const char *value = info.meta_get(field, 0);
-    return value != nullptr ? std::string(value) : std::string{};
+static NSString *TrackAssignmentTitle(
+    const discogger::model::Disc& disc,
+    const discogger::model::NormalizedTrack& track) {
+    NSString *position = TrackDisplayString(
+        track.canonical_position,
+        [NSString stringWithFormat:@"%lu", (unsigned long)track.disc_track_number]);
+    NSString *title = TrackDisplayString(track.title, @"(untitled)");
+    NSString *duration = track.duration_seconds >= 0
+        ? TrackDurationString(track.duration_seconds) : @"";
+    NSString *suffix = duration.length != 0
+        ? [NSString stringWithFormat:@" (%@)", duration] : @"";
+    return [NSString stringWithFormat:@"Disc %lu · %@ — %@%@",
+            (unsigned long)disc.disc_number, position, title, suffix];
 }
 
-static std::vector<discogger::model::AudioTrackMetadata>
-ReadSelectedAudioMetadata(metadb_handle_list_cref selectedItems) {
-    std::vector<discogger::model::AudioTrackMetadata> result;
-    result.reserve(selectedItems.get_count());
-
-    for (std::size_t i = 0; i < selectedItems.get_count(); ++i) {
-        metadb_handle_ptr item = selectedItems[i];
-        file_info_impl info;
-        item->get_info(info);
-
-        discogger::model::AudioTrackMetadata metadata;
-        metadata.disc_number = SelectedMetadataValue(info, "DISCNUMBER");
-        metadata.track_number = SelectedMetadataValue(info, "TRACKNUMBER");
-        const double duration = item->get_length();
-        metadata.duration_seconds = std::isfinite(duration) && duration >= 0.0
-            ? std::round(duration) : -1.0;
-        result.emplace_back(std::move(metadata));
-    }
-    return result;
-}
-
-static NSString *TrackMatchDescription(
-    const discogger::model::TrackMatchResult& match,
-    const discogger::model::TrackNormalizationResult& normalized) {
+static NSString *TrackMatchDiagnostics(
+    const discogger::model::TrackMatchResult& match) {
     NSString *status = @"Automatic match not confirmed";
     switch (match.status) {
         case discogger::model::TrackMatchStatus::success:
@@ -774,44 +746,553 @@ static NSString *TrackMatchDescription(
             break;
     }
 
-    NSMutableArray<NSString *> *sections = [NSMutableArray array];
-    [sections addObject:[NSString stringWithFormat:@"%@\nMethod: %@",
-                         status, method]];
-
+    NSMutableArray<NSString *> *lines = [NSMutableArray arrayWithObject:
+        [NSString stringWithFormat:@"Initial suggestion: %@\nMatching method: %@", status, method]];
     for (const auto& diagnostic : match.diagnostics) {
         NSString *message = [NSString stringWithUTF8String:diagnostic.c_str()];
-        if (message.length != 0) [sections addObject:message];
-    }
-
-    NSMutableArray<NSString *> *mappingLines = [NSMutableArray array];
-    for (const auto& mapping : match.mappings) {
-        if (mapping.disc_index >= normalized.discs.size()) continue;
-        const auto& disc = normalized.discs[mapping.disc_index];
-        if (mapping.track_index >= disc.tracks.size()) continue;
-        const auto& track = disc.tracks[mapping.track_index];
-
-        [mappingLines addObject:[NSString stringWithFormat:
-            @"File %lu → Disc %lu, %@ — %@",
-            (unsigned long)(mapping.file_index + 1),
-            (unsigned long)disc.disc_number,
-            [NSString stringWithUTF8String:track.canonical_position.c_str()] ?: @"",
-            [NSString stringWithUTF8String:track.title.c_str()] ?: @"(untitled)"]];
-    }
-    if (mappingLines.count != 0) {
-        [sections addObject:[mappingLines componentsJoinedByString:@"\n"]];
+        if (message.length != 0) [lines addObject:message];
     }
     if (match.used_sequential_fallback) {
-        [sections addObject:@"The displayed sequential mapping is a starting suggestion, not an automatic match."];
+        [lines addObject:@"The initial sequential assignment is only a suggestion. Review every row before confirming."];
     }
-    return [sections componentsJoinedByString:@"\n\n"];
+    return [lines componentsJoinedByString:@"\n\n"];
 }
 
-static void FetchSelectedRelease(NSString *releaseID, std::vector<discogger::model::AudioTrackMetadata> selectedFiles) {
+@class DiscogsTrackMatchWindowController;
+static NSMutableArray<DiscogsTrackMatchWindowController *> *g_discogsTrackMatchWindows = nil;
+
+@interface DiscogsTrackMatchWindowController :
+    NSObject <NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate>
+- (instancetype)initWithReleaseTitle:(NSString *)releaseTitle
+                       releaseSummary:(NSString *)releaseSummary
+                                files:(const std::vector<SelectedAudioFileMetadata>&)files
+                           normalized:(const discogger::model::TrackNormalizationResult&)normalized
+                                match:(const discogger::model::TrackMatchResult&)match
+                         acceptedBlock:(void (^)(NSString *mappingSummary))acceptedBlock;
+- (void)showWindow;
+- (BOOL)isWindowClosed;
+- (void)closeForComponentUnload;
+@end
+
+@implementation DiscogsTrackMatchWindowController {
+    NSWindow *_window;
+    NSTableView *_tableView;
+    NSTextView *_summaryTextView;
+    NSTextField *_statusLabel;
+    NSButton *_resetButton;
+    NSButton *_cancelButton;
+    NSButton *_confirmButton;
+    std::vector<SelectedAudioFileMetadata> _files;
+    discogger::model::TrackNormalizationResult _normalized;
+    discogger::model::TrackMatchResult _initialMatch;
+    std::vector<std::pair<std::size_t, std::size_t>> _trackReferences;
+    std::vector<discogger::model::TrackMapping> _mappings;
+    void (^_acceptedBlock)(NSString *mappingSummary);
+    BOOL _windowClosed;
+    BOOL _callbacksDetached;
+    BOOL _componentShuttingDown;
+}
+
+- (instancetype)initWithReleaseTitle:(NSString *)releaseTitle
+                       releaseSummary:(NSString *)releaseSummary
+                                files:(const std::vector<SelectedAudioFileMetadata>&)files
+                           normalized:(const discogger::model::TrackNormalizationResult&)normalized
+                                match:(const discogger::model::TrackMatchResult&)match
+                         acceptedBlock:(void (^)(NSString *mappingSummary))acceptedBlock {
+    self = [super init];
+    if (self == nil) return nil;
+
+    _files = files;
+    _normalized = normalized;
+    _initialMatch = match;
+    _acceptedBlock = [acceptedBlock copy];
+
+    for (std::size_t discIndex = 0; discIndex < _normalized.discs.size(); ++discIndex) {
+        const auto& disc = _normalized.discs[discIndex];
+        for (std::size_t trackIndex = 0; trackIndex < disc.tracks.size(); ++trackIndex) {
+            _trackReferences.emplace_back(discIndex, trackIndex);
+        }
+    }
+
+    _mappings.resize(_files.size());
+    for (std::size_t fileIndex = 0; fileIndex < _files.size(); ++fileIndex) {
+        _mappings[fileIndex] = {fileIndex, 0, 0, false};
+    }
+    for (const auto& mapping : _initialMatch.mappings) {
+        if (mapping.file_index < _mappings.size() &&
+            mapping.disc_index < _normalized.discs.size() &&
+            mapping.track_index < _normalized.discs[mapping.disc_index].tracks.size()) {
+            _mappings[mapping.file_index] = mapping;
+        }
+    }
+
+    _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1180, 700)
+                                          styleMask:(NSWindowStyleMaskTitled |
+                                                     NSWindowStyleMaskClosable |
+                                                     NSWindowStyleMaskMiniaturizable |
+                                                     NSWindowStyleMaskResizable)
+                                            backing:NSBackingStoreBuffered
+                                              defer:NO];
+    _window.releasedWhenClosed = NO;
+    _window.title = [NSString stringWithFormat:@"Review track matching — %@",
+                     releaseTitle.length != 0 ? releaseTitle : @"Discogs release"];
+    _window.minSize = NSMakeSize(900, 540);
+    _window.delegate = self;
+
+    NSView *content = _window.contentView;
+
+    NSTextField *heading = [NSTextField labelWithString:
+        @"Review the file-to-track assignments. Choose a different Discogs track in any row to correct the suggestion."];
+    heading.frame = NSMakeRect(20, 665, 1140, 22);
+    heading.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
+    [content addSubview:heading];
+
+    NSScrollView *summaryScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(20, 540, 1140, 112)];
+    summaryScroll.hasVerticalScroller = YES;
+    summaryScroll.hasHorizontalScroller = NO;
+    summaryScroll.autohidesScrollers = YES;
+    summaryScroll.borderType = NSBezelBorder;
+    summaryScroll.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
+    _summaryTextView = [[NSTextView alloc] initWithFrame:summaryScroll.bounds];
+    _summaryTextView.editable = NO;
+    _summaryTextView.selectable = YES;
+    _summaryTextView.richText = NO;
+    _summaryTextView.font = [NSFont systemFontOfSize:12.0];
+    _summaryTextView.textContainerInset = NSMakeSize(8.0, 6.0);
+    _summaryTextView.string = [NSString stringWithFormat:@"%@\n\n%@",
+                               releaseSummary ?: @"Discogs release",
+                               TrackMatchDiagnostics(_initialMatch)];
+    summaryScroll.documentView = _summaryTextView;
+    [content addSubview:summaryScroll];
+
+    NSScrollView *tableScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(20, 85, 1140, 440)];
+    tableScroll.hasVerticalScroller = YES;
+    tableScroll.hasHorizontalScroller = YES;
+    tableScroll.autohidesScrollers = YES;
+    tableScroll.borderType = NSBezelBorder;
+    tableScroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+
+    _tableView = [[NSTableView alloc] initWithFrame:tableScroll.bounds];
+    _tableView.usesAlternatingRowBackgroundColors = YES;
+    _tableView.rowHeight = 34.0;
+    _tableView.allowsEmptySelection = YES;
+    _tableView.allowsMultipleSelection = NO;
+    _tableView.columnAutoresizingStyle = NSTableViewLastColumnOnlyAutoresizingStyle;
+    _tableView.dataSource = self;
+    _tableView.delegate = self;
+
+    NSArray<NSDictionary *> *columns = @[
+        @{@"id": @"file", @"title": @"Selected file (title · artist)", @"width": @380},
+        @{@"id": @"source", @"title": @"File metadata", @"width": @260},
+        @{@"id": @"target", @"title": @"Assigned Discogs track", @"width": @500}
+    ];
+    for (NSDictionary *definition in columns) {
+        NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:definition[@"id"]];
+        column.title = definition[@"title"];
+        column.width = [definition[@"width"] doubleValue];
+        column.minWidth = 130.0;
+        [_tableView addTableColumn:column];
+    }
+
+    tableScroll.documentView = _tableView;
+    [content addSubview:tableScroll];
+
+    _statusLabel = [NSTextField labelWithString:@""];
+    _statusLabel.frame = NSMakeRect(20, 34, 670, 22);
+    _statusLabel.autoresizingMask = NSViewMaxYMargin | NSViewWidthSizable;
+    [content addSubview:_statusLabel];
+
+    _resetButton = [NSButton buttonWithTitle:@"Reset suggestion"
+                                       target:self
+                                       action:@selector(resetSuggestionPressed:)];
+    _resetButton.frame = NSMakeRect(720, 29, 170, 32);
+    _resetButton.autoresizingMask = NSViewMinXMargin | NSViewMaxYMargin;
+    [content addSubview:_resetButton];
+
+    _cancelButton = [NSButton buttonWithTitle:@"Cancel"
+                                        target:self
+                                        action:@selector(cancelPressed:)];
+    _cancelButton.frame = NSMakeRect(900, 29, 100, 32);
+    _cancelButton.autoresizingMask = NSViewMinXMargin | NSViewMaxYMargin;
+    [content addSubview:_cancelButton];
+
+    _confirmButton = [NSButton buttonWithTitle:@"Confirm mapping"
+                                         target:self
+                                         action:@selector(confirmPressed:)];
+    _confirmButton.frame = NSMakeRect(1010, 29, 150, 32);
+    _confirmButton.autoresizingMask = NSViewMinXMargin | NSViewMaxYMargin;
+    _confirmButton.keyEquivalent = @"\r";
+    [content addSubview:_confirmButton];
+
+    [self updateAssignmentStatus];
+    return self;
+}
+
+- (void)showWindow {
+    [_window center];
+    [_window makeKeyAndOrderFront:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+}
+
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
+    return (NSInteger)_files.size();
+}
+
+- (NSView *)tableView:(NSTableView *)tableView
+   viewForTableColumn:(NSTableColumn *)tableColumn
+                  row:(NSInteger)row {
+    if (row < 0 || (std::size_t)row >= _files.size()) return nil;
+
+    NSString *identifier = tableColumn.identifier;
+    if ([identifier isEqualToString:@"target"]) {
+        NSPopUpButton *popup = [[NSPopUpButton alloc]
+            initWithFrame:NSMakeRect(5, 2, MAX(100.0, tableColumn.width - 10.0), 29.0)
+                pullsDown:NO];
+        [popup addItemWithTitle:@"— Unassigned —"];
+        popup.itemArray.lastObject.tag = 0;
+
+        for (std::size_t flatIndex = 0; flatIndex < _trackReferences.size(); ++flatIndex) {
+            const auto reference = _trackReferences[flatIndex];
+            const auto& disc = _normalized.discs[reference.first];
+            const auto& track = disc.tracks[reference.second];
+            [popup addItemWithTitle:TrackAssignmentTitle(disc, track)];
+            popup.itemArray.lastObject.tag = (NSInteger)(flatIndex + 1);
+        }
+
+        const auto& mapping = _mappings[(std::size_t)row];
+        NSInteger selectedTag = 0;
+        if (mapping.enabled) {
+            for (std::size_t flatIndex = 0; flatIndex < _trackReferences.size(); ++flatIndex) {
+                if (_trackReferences[flatIndex].first == mapping.disc_index &&
+                    _trackReferences[flatIndex].second == mapping.track_index) {
+                    selectedTag = (NSInteger)(flatIndex + 1);
+                    break;
+                }
+            }
+        }
+        [popup selectItemWithTag:selectedTag];
+        popup.tag = row;
+        popup.target = self;
+        popup.action = @selector(trackChoiceChanged:);
+        return popup;
+    }
+
+    NSTableCellView *cell = [[NSTableCellView alloc]
+        initWithFrame:NSMakeRect(0, 0, tableColumn.width, 34)];
+    cell.identifier = identifier;
+    NSString *value = @"";
+
+    const auto& file = _files[(std::size_t)row];
+    if ([identifier isEqualToString:@"file"]) {
+        NSString *title = TrackDisplayString(file.title,
+            [NSString stringWithFormat:@"Selected file %02ld", (long)(row + 1)]);
+        NSString *artist = TrackDisplayString(file.artist, @"");
+        value = artist.length != 0
+            ? [NSString stringWithFormat:@"%@ — %@", title, artist] : title;
+    } else if ([identifier isEqualToString:@"source"]) {
+        NSString *disc = file.matching.disc_number.empty()
+            ? @"—" : [NSString stringWithUTF8String:file.matching.disc_number.c_str()];
+        NSString *track = file.matching.track_number.empty()
+            ? @"—" : [NSString stringWithUTF8String:file.matching.track_number.c_str()];
+        value = [NSString stringWithFormat:@"Disc %@ · Track %@ · %@",
+                 disc, track, TrackDurationString(file.matching.duration_seconds)];
+    }
+
+    NSTextField *textField = [NSTextField labelWithString:value];
+    textField.frame = NSMakeRect(7, 5, MAX(40.0, tableColumn.width - 14.0), 24);
+    textField.lineBreakMode = NSLineBreakByTruncatingTail;
+    textField.toolTip = value;
+    cell.textField = textField;
+    [cell addSubview:textField];
+    return cell;
+}
+
+- (void)trackChoiceChanged:(NSPopUpButton *)sender {
+    NSInteger row = sender.tag;
+    if (row < 0 || (std::size_t)row >= _mappings.size()) return;
+
+    NSInteger selectedTag = sender.selectedItem.tag;
+    discogger::model::TrackMapping updated = {
+        (std::size_t)row, 0, 0, false
+    };
+
+    if (selectedTag > 0) {
+        const std::size_t flatIndex = (std::size_t)(selectedTag - 1);
+        if (flatIndex >= _trackReferences.size()) return;
+        const auto reference = _trackReferences[flatIndex];
+
+        for (std::size_t other = 0; other < _mappings.size(); ++other) {
+            if (other == (std::size_t)row || !_mappings[other].enabled) continue;
+            if (_mappings[other].disc_index == reference.first &&
+                _mappings[other].track_index == reference.second) {
+                NSAlert *alert = [[NSAlert alloc] init];
+                alert.alertStyle = NSAlertStyleWarning;
+                alert.messageText = @"Track already assigned";
+                alert.informativeText = @"Each Discogs track can be assigned to only one selected file. Choose a different track or clear the other assignment first.";
+                [alert addButtonWithTitle:@"OK"];
+                [alert runModal];
+                [_tableView reloadData];
+                return;
+            }
+        }
+
+        updated.disc_index = reference.first;
+        updated.track_index = reference.second;
+        updated.enabled = true;
+    }
+
+    _mappings[(std::size_t)row] = updated;
+    [self updateAssignmentStatus];
+    [_tableView reloadData];
+}
+
+- (void)updateAssignmentStatus {
+    std::vector<bool> used(_trackReferences.size(), false);
+    BOOL complete = !_files.empty();
+    BOOL duplicate = NO;
+
+    for (const auto& mapping : _mappings) {
+        if (!mapping.enabled) {
+            complete = NO;
+            continue;
+        }
+
+        std::size_t flatIndex = _trackReferences.size();
+        for (std::size_t i = 0; i < _trackReferences.size(); ++i) {
+            if (_trackReferences[i].first == mapping.disc_index &&
+                _trackReferences[i].second == mapping.track_index) {
+                flatIndex = i;
+                break;
+            }
+        }
+        if (flatIndex == _trackReferences.size()) {
+            complete = NO;
+        } else if (used[flatIndex]) {
+            duplicate = YES;
+            complete = NO;
+        } else {
+            used[flatIndex] = true;
+        }
+    }
+
+    _confirmButton.enabled = complete && !duplicate;
+    if (complete && !duplicate) {
+        _statusLabel.stringValue =
+            @"All selected files have unique assignments. No tags have been written.";
+    } else if (duplicate) {
+        _statusLabel.stringValue = @"Resolve duplicate track assignments before confirming.";
+    } else {
+        _statusLabel.stringValue = @"Assign every selected file to a different Discogs track.";
+    }
+}
+
+- (void)resetSuggestionPressed:(id)sender {
+    for (std::size_t i = 0; i < _mappings.size(); ++i) {
+        _mappings[i] = {i, 0, 0, false};
+    }
+    for (const auto& mapping : _initialMatch.mappings) {
+        if (mapping.file_index < _mappings.size() &&
+            mapping.disc_index < _normalized.discs.size() &&
+            mapping.track_index < _normalized.discs[mapping.disc_index].tracks.size()) {
+            _mappings[mapping.file_index] = mapping;
+        }
+    }
+    [self updateAssignmentStatus];
+    [_tableView reloadData];
+}
+
+- (void)cancelPressed:(id)sender {
+    [_window close];
+}
+
+- (void)confirmPressed:(id)sender {
+    if (!_confirmButton.enabled) {
+        NSAlert *alert = [[NSAlert alloc] init];
+        alert.alertStyle = NSAlertStyleWarning;
+        alert.messageText = @"Track mapping is incomplete";
+        alert.informativeText = @"Assign every selected file to a different Discogs track before confirming.";
+        [alert addButtonWithTitle:@"OK"];
+        [alert runModal];
+        return;
+    }
+
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    for (std::size_t i = 0; i < _mappings.size(); ++i) {
+        const auto& mapping = _mappings[i];
+        const auto& file = _files[i];
+        const auto& disc = _normalized.discs[mapping.disc_index];
+        const auto& track = disc.tracks[mapping.track_index];
+        NSString *fileTitle = TrackDisplayString(file.title,
+            [NSString stringWithFormat:@"Selected file %02lu", (unsigned long)(i + 1)]);
+        [lines addObject:[NSString stringWithFormat:@"%@ → %@",
+                          fileTitle, TrackAssignmentTitle(disc, track)]];
+    }
+
+    NSString *summary = [lines componentsJoinedByString:@"\n"];
+    void (^handler)(NSString *) = [_acceptedBlock copy];
+    __attribute__((objc_precise_lifetime))
+    DiscogsTrackMatchWindowController *keepAlive = self;
+    [_window close];
+    if (handler != nil) handler(summary);
+    (void)keepAlive;
+}
+
+- (BOOL)isWindowClosed {
+    return _windowClosed;
+}
+
+- (void)detachWindowCallbacks {
+    if (_callbacksDetached) return;
+    _callbacksDetached = YES;
+    _window.delegate = nil;
+    _tableView.delegate = nil;
+    _tableView.dataSource = nil;
+    _resetButton.target = nil;
+    _cancelButton.target = nil;
+    _confirmButton.target = nil;
+}
+
+- (void)closeForComponentUnload {
+    __attribute__((objc_precise_lifetime))
+    DiscogsTrackMatchWindowController *keepAlive = self;
+    _componentShuttingDown = YES;
+    if (!_windowClosed) [self detachWindowCallbacks];
+
+    NSWindow *window = _window;
+    if (window != nil && !_windowClosed) {
+        [window orderOut:nil];
+        [window close];
+    }
+    _windowClosed = YES;
+    _window = nil;
+    _tableView = nil;
+    _summaryTextView = nil;
+    _statusLabel = nil;
+    _resetButton = nil;
+    _cancelButton = nil;
+    _confirmButton = nil;
+    _files.clear();
+    _normalized = {};
+    _initialMatch = {};
+    _trackReferences.clear();
+    _mappings.clear();
+    _acceptedBlock = nil;
+    (void)keepAlive;
+}
+
+- (void)windowWillClose:(NSNotification *)notification {
+    __attribute__((objc_precise_lifetime))
+    DiscogsTrackMatchWindowController *keepAlive = self;
+    _windowClosed = YES;
+    [self detachWindowCallbacks];
+    _acceptedBlock = nil;
+    (void)keepAlive;
+}
+
+@end
+
+static void PruneClosedTrackMatchWindows(void) {
+    for (NSInteger i = (NSInteger)g_discogsTrackMatchWindows.count - 1; i >= 0; --i) {
+        DiscogsTrackMatchWindowController *controller =
+            g_discogsTrackMatchWindows[(NSUInteger)i];
+        if (controller.isWindowClosed) {
+            [g_discogsTrackMatchWindows removeObjectAtIndex:(NSUInteger)i];
+        }
+    }
+}
+
+static BOOL g_discogsSearchShuttingDown = NO;
+
+static void CloseSearchWindowsOnMainThread(void) {
+    g_discogsSearchShuttingDown = YES;
+
+    // Avoid creating a copied NSCFArray during NSApplication shutdown. Remove
+    // one controller at a time, retaining it locally through AppKit teardown.
+    @autoreleasepool {
+        while (g_discogsSearchWindows.count != 0) {
+            DiscogsSearchWindowController *controller = g_discogsSearchWindows.lastObject;
+            [g_discogsSearchWindows removeLastObject];
+            // A user-closed window has already completed its AppKit teardown
+            // in windowWillClose:. Only windows still open need explicit close.
+            if (!controller.isWindowClosed) {
+                [controller closeForComponentUnload];
+            }
+        }
+    }
+
+    // Close track editors separately, retaining each controller through AppKit teardown.
+    @autoreleasepool {
+        while (g_discogsTrackMatchWindows.count != 0) {
+            DiscogsTrackMatchWindowController *controller = g_discogsTrackMatchWindows.lastObject;
+            [g_discogsTrackMatchWindows removeLastObject];
+            if (!controller.isWindowClosed) {
+                [controller closeForComponentUnload];
+            }
+        }
+    }
+
+    // Leave the now-empty registries alive until process teardown. In particular,
+    // do not release the global Foundation containers while AppKit is unwinding.
+}
+
+// Called from the foobar2000 initquit service before this component is unloaded.
+void DiscoggerCloseSearchWindows(void) {
+    if ([NSThread isMainThread]) {
+        CloseSearchWindowsOnMainThread();
+    } else {
+        dispatch_sync(dispatch_get_main_queue(), ^{
+            CloseSearchWindowsOnMainThread();
+        });
+    }
+}
+
+static std::string SelectedMetadataValue(const file_info_impl& info, const char *field) {
+    const char *value = info.meta_get(field, 0);
+    return value != nullptr ? std::string(value) : std::string{};
+}
+
+static std::vector<SelectedAudioFileMetadata>
+ReadSelectedAudioMetadata(metadb_handle_list_cref selectedItems) {
+    std::vector<SelectedAudioFileMetadata> result;
+    result.reserve(selectedItems.get_count());
+
+    for (std::size_t i = 0; i < selectedItems.get_count(); ++i) {
+        metadb_handle_ptr item = selectedItems[i];
+        file_info_impl info;
+        item->get_info(info);
+
+        SelectedAudioFileMetadata file;
+        file.matching.disc_number = SelectedMetadataValue(info, "DISCNUMBER");
+        file.matching.track_number = SelectedMetadataValue(info, "TRACKNUMBER");
+        file.title = SelectedMetadataValue(info, "TITLE");
+        file.artist = SelectedMetadataValue(info, "ARTIST");
+        if (file.artist.empty()) {
+            file.artist = SelectedMetadataValue(info, "ALBUM ARTIST");
+        }
+        const double duration = item->get_length();
+        file.matching.duration_seconds = std::isfinite(duration) && duration >= 0.0
+            ? std::round(duration) : -1.0;
+        result.emplace_back(std::move(file));
+    }
+    return result;
+}
+
+static NSString *TrackMatchDescription(
+    const discogger::model::TrackMatchResult& match,
+    const discogger::model::TrackNormalizationResult& normalized) {
+    (void)normalized;
+    return TrackMatchDiagnostics(match);
+}
+
+static void FetchSelectedRelease(NSString *releaseID,
+                                std::vector<SelectedAudioFileMetadata> selectedFiles) {
     [DiscogsAPIClient fetchReleaseWithID:releaseID
                               completion:^(NSDictionary *release,
                                            NSHTTPURLResponse *response,
                                            NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (g_discogsSearchShuttingDown) return;
+
             if (error != nil) {
                 NSAlert *alert = [[NSAlert alloc] init];
                 alert.alertStyle = NSAlertStyleWarning;
@@ -839,16 +1320,51 @@ static void FetchSelectedRelease(NSString *releaseID, std::vector<discogger::mod
                 discogger::model::TrackNormalizationResult normalized;
                 std::string normalizationError;
                 if (discogger::model::normalize_tracklist(parsedRelease, normalized, normalizationError)) {
-                    const auto match = discogger::model::match_tracks(selectedFiles, normalized);
-                    releaseDetails = [NSString stringWithFormat:@"%@\n\nSelected-file matching (%lu files):\n%@",
-                                      releaseDetails,
-                                      (unsigned long)selectedFiles.size(),
-                                      TrackMatchDescription(match, normalized)];
-                } else {
-                    NSString *message = [NSString stringWithUTF8String:normalizationError.c_str()] ?: @"Could not normalize tracklist.";
-                    releaseDetails = [NSString stringWithFormat:@"%@\n\nTrack matching unavailable:\n%@",
-                                      releaseDetails, message];
+                    std::vector<discogger::model::AudioTrackMetadata> matchingFiles;
+                    matchingFiles.reserve(selectedFiles.size());
+                    for (const auto& file : selectedFiles) {
+                        matchingFiles.push_back(file.matching);
+                    }
+                    const auto match = discogger::model::match_tracks(matchingFiles, normalized);
+
+                    if (g_discogsTrackMatchWindows == nil) {
+                        g_discogsTrackMatchWindows = [[NSMutableArray alloc] init];
+                    }
+                    PruneClosedTrackMatchWindows();
+
+                    NSString *releaseTitle = TrackDisplayString(parsedRelease.title, @"Discogs release");
+                    DiscogsTrackMatchWindowController *controller =
+                        [[DiscogsTrackMatchWindowController alloc]
+                            initWithReleaseTitle:releaseTitle
+                                  releaseSummary:releaseDetails
+                                           files:selectedFiles
+                                      normalized:normalized
+                                           match:match
+                                    acceptedBlock:^(NSString *mappingSummary) {
+                            NSAlert *accepted = [[NSAlert alloc] init];
+                            accepted.messageText = @"Track mapping confirmed";
+                            accepted.informativeText = [NSString stringWithFormat:
+                                @"The file-to-track assignments have been confirmed for the next tagging step.\n\n%@\n\nNo file metadata or audio files have been modified.",
+                                mappingSummary ?: @""];
+                            [accepted addButtonWithTitle:@"Open on Discogs"];
+                            [accepted addButtonWithTitle:@"Close"];
+                            if ([accepted runModal] == NSAlertFirstButtonReturn) {
+                                NSString *webURL = discogger::model::release_web_url(parsedRelease);
+                                NSURL *url = webURL.length != 0 ? [NSURL URLWithString:webURL] : nil;
+                                if (url != nil) [[NSWorkspace sharedWorkspace] openURL:url];
+                            }
+                        }];
+                    if (controller != nil) {
+                        [g_discogsTrackMatchWindows addObject:controller];
+                        [controller showWindow];
+                    }
+                    return;
                 }
+
+                NSString *message = [NSString stringWithUTF8String:normalizationError.c_str()]
+                    ?: @"Could not normalize tracklist.";
+                releaseDetails = [NSString stringWithFormat:@"%@\n\nTrack matching unavailable:\n%@",
+                                  releaseDetails, message];
             }
 
             NSAlert *alert = [[NSAlert alloc] init];
@@ -911,6 +1427,7 @@ public:
             }
         }
 
+        PruneClosedTrackMatchWindows();
         const auto selectedFiles = ReadSelectedAudioMetadata(selectedItems);
         DiscogsSearchWindowController *controller =
             [[DiscogsSearchWindowController alloc] initWithSelectionHandler:^(NSString *releaseID) {
