@@ -1,6 +1,7 @@
 #include "fb2k_sdk.h"
 
 #import "../Core/DiscogsAPIClient.h"
+#import "../Core/DiscogsReleaseParser.h"
 #import <Security/Security.h>
 
 
@@ -703,85 +704,6 @@ void DiscoggerCloseSearchWindows(void) {
     }
 }
 
-static NSString *SelectedReleaseWebURL(NSDictionary *release) {
-    NSString *uri = SearchString(release[@"uri"], @"");
-    if ([uri hasPrefix:@"https://"] || [uri hasPrefix:@"http://"]) return uri;
-    NSString *releaseID = SearchString(release[@"id"], @"");
-    return releaseID.length != 0
-        ? [NSString stringWithFormat:@"https://www.discogs.com/release/%@", releaseID]
-        : @"";
-}
-
-static NSString *SelectedReleaseSummary(NSDictionary *release) {
-    NSString *title = SearchString(release[@"title"], @"(untitled release)");
-    NSMutableArray<NSString *> *artists = [NSMutableArray array];
-    if ([release[@"artists"] isKindOfClass:[NSArray class]]) {
-        for (id artist in release[@"artists"]) {
-            if ([artist isKindOfClass:[NSDictionary class]]) {
-                NSString *name = SearchString(artist[@"name"], @"");
-                if (name.length != 0) [artists addObject:name];
-            }
-        }
-    }
-
-    NSString *released = SearchString(release[@"released"], SearchString(release[@"year"], @"Unknown"));
-    NSString *country = SearchString(release[@"country"], @"Unknown");
-    NSString *formats = SearchJoinValues(release[@"formats"], @"name");
-    NSString *genres = SearchJoinValues(release[@"genres"], nil);
-    NSString *styles = SearchJoinValues(release[@"styles"], nil);
-    NSString *labels = SearchJoinValues(release[@"labels"], @"name");
-    NSString *catalog = @"";
-    if ([release[@"labels"] isKindOfClass:[NSArray class]]) {
-        NSMutableArray<NSString *> *catalogs = [NSMutableArray array];
-        for (id label in release[@"labels"]) {
-            if ([label isKindOfClass:[NSDictionary class]]) {
-                NSString *catno = SearchString(label[@"catno"], @"");
-                if (catno.length != 0 && ![catalogs containsObject:catno]) [catalogs addObject:catno];
-            }
-        }
-        catalog = [catalogs componentsJoinedByString:@", "];
-    }
-
-    id tracks = release[@"tracklist"];
-    NSUInteger trackCount = [tracks isKindOfClass:[NSArray class]] ? [(NSArray *)tracks count] : 0;
-    NSMutableArray<NSString *> *lines = [NSMutableArray array];
-    if ([tracks isKindOfClass:[NSArray class]]) {
-        for (id track in tracks) {
-            if (![track isKindOfClass:[NSDictionary class]]) continue;
-            NSString *position = SearchString(track[@"position"], @"");
-            NSString *trackTitle = SearchString(track[@"title"], @"");
-            NSString *duration = SearchString(track[@"duration"], @"");
-            if (trackTitle.length == 0) continue;
-            NSString *line = position.length != 0
-                ? [NSString stringWithFormat:@"%@. %@", position, trackTitle]
-                : trackTitle;
-            if (duration.length != 0) line = [line stringByAppendingFormat:@" (%@)", duration];
-            if (lines.count < 10) [lines addObject:line];
-        }
-    }
-
-    NSMutableArray<NSString *> *summary = [NSMutableArray array];
-    [summary addObject:[NSString stringWithFormat:@"%@\nArtist: %@",
-                        title, artists.count ? [artists componentsJoinedByString:@", "] : @"Unknown"]];
-    [summary addObject:[NSString stringWithFormat:@"Released: %@\nCountry: %@",
-                        released, country]];
-    if (formats.length != 0) [summary addObject:[NSString stringWithFormat:@"Format: %@", formats]];
-    if (labels.length != 0) [summary addObject:[NSString stringWithFormat:@"Label: %@", labels]];
-    if (catalog.length != 0) [summary addObject:[NSString stringWithFormat:@"Catalog No.: %@", catalog]];
-    if (genres.length != 0) [summary addObject:[NSString stringWithFormat:@"Genre: %@", genres]];
-    if (styles.length != 0) [summary addObject:[NSString stringWithFormat:@"Style: %@", styles]];
-    [summary addObject:[NSString stringWithFormat:@"Tracks: %lu", (unsigned long)trackCount]];
-    if (lines.count != 0) {
-        [summary addObject:[lines componentsJoinedByString:@"\n"]];
-        if (trackCount > lines.count) {
-            [summary addObject:@"(Additional tracks omitted from this preview.)"];
-        }
-    }
-    [summary addObject:@"Selected from the Discogs database."];
-
-    return [summary componentsJoinedByString:@"\n\n"];
-}
-
 static void FetchSelectedRelease(NSString *releaseID) {
     [DiscogsAPIClient fetchReleaseWithID:releaseID
                               completion:^(NSDictionary *release,
@@ -798,13 +720,25 @@ static void FetchSelectedRelease(NSString *releaseID) {
                 return;
             }
 
+            discogger::model::Release parsedRelease;
+            std::string parseError;
+            if (!discogger::model::parse_release(release, parsedRelease, parseError)) {
+                NSAlert *parseAlert = [[NSAlert alloc] init];
+                parseAlert.alertStyle = NSAlertStyleWarning;
+                parseAlert.messageText = @"Could not parse Discogs release";
+                parseAlert.informativeText = [NSString stringWithUTF8String:parseError.c_str()] ?: @"Invalid release response.";
+                [parseAlert addButtonWithTitle:@"OK"];
+                [parseAlert runModal];
+                return;
+            }
+
             NSAlert *alert = [[NSAlert alloc] init];
             alert.messageText = @"Discogs release retrieved";
-            alert.informativeText = SelectedReleaseSummary(release);
+            alert.informativeText = discogger::model::release_summary(parsedRelease, 10);
             [alert addButtonWithTitle:@"Open on Discogs"];
             [alert addButtonWithTitle:@"Close"];
             if ([alert runModal] == NSAlertFirstButtonReturn) {
-                NSString *webURL = SelectedReleaseWebURL(release);
+                NSString *webURL = discogger::model::release_web_url(parsedRelease);
                 NSURL *url = webURL.length != 0 ? [NSURL URLWithString:webURL] : nil;
                 if (url != nil) [[NSWorkspace sharedWorkspace] openURL:url];
             }
