@@ -2,7 +2,13 @@
 
 #import "../Core/DiscogsAPIClient.h"
 #import "../Core/DiscogsReleaseParser.h"
+#import "../Core/DiscogsTrackNormalizer.h"
+#import "../Core/DiscogsTrackMatcher.h"
 #import <Security/Security.h>
+
+#include <cmath>
+#include <string>
+#include <vector>
 
 
 // This is the same context-menu group GUID used by Main.mm.
@@ -704,7 +710,104 @@ void DiscoggerCloseSearchWindows(void) {
     }
 }
 
-static void FetchSelectedRelease(NSString *releaseID) {
+static std::string SelectedMetadataValue(const file_info_impl& info, const char *field) {
+    const char *value = info.meta_get(field, 0);
+    return value != nullptr ? std::string(value) : std::string{};
+}
+
+static std::vector<discogger::model::AudioTrackMetadata>
+ReadSelectedAudioMetadata(metadb_handle_list_cref selectedItems) {
+    std::vector<discogger::model::AudioTrackMetadata> result;
+    result.reserve(selectedItems.get_count());
+
+    for (std::size_t i = 0; i < selectedItems.get_count(); ++i) {
+        metadb_handle_ptr item = selectedItems[i];
+        if (item.is_empty()) continue;
+
+        file_info_impl info;
+        item->get_info(info);
+
+        discogger::model::AudioTrackMetadata metadata;
+        metadata.disc_number = SelectedMetadataValue(info, "DISCNUMBER");
+        metadata.track_number = SelectedMetadataValue(info, "TRACKNUMBER");
+        const double duration = item->get_length();
+        metadata.duration_seconds = std::isfinite(duration) && duration >= 0.0
+            ? std::round(duration) : -1.0;
+        result.emplace_back(std::move(metadata));
+    }
+    return result;
+}
+
+static NSString *TrackMatchDescription(
+    const discogger::model::TrackMatchResult& match,
+    const discogger::model::TrackNormalizationResult& normalized) {
+    NSString *status = @"Automatic match not confirmed";
+    switch (match.status) {
+        case discogger::model::TrackMatchStatus::success:
+            status = @"Automatic match confirmed";
+            break;
+        case discogger::model::TrackMatchStatus::assumed:
+            status = @"Sequential order assumed — review required";
+            break;
+        case discogger::model::TrackMatchStatus::not_applicable:
+            status = @"Matching not applicable";
+            break;
+        case discogger::model::TrackMatchStatus::failure:
+            status = @"Matching failed — review required";
+            break;
+    }
+
+    NSString *method = @"No matching method";
+    switch (match.method) {
+        case discogger::model::TrackMatchMethod::duration:
+            method = @"Duration";
+            break;
+        case discogger::model::TrackMatchMethod::metadata_numbers:
+            method = @"DISCNUMBER / TRACKNUMBER";
+            break;
+        case discogger::model::TrackMatchMethod::duration_and_numbers:
+            method = @"Duration and file numbering";
+            break;
+        case discogger::model::TrackMatchMethod::sequential_assumption:
+            method = @"Sequential assumption";
+            break;
+        case discogger::model::TrackMatchMethod::none:
+            break;
+    }
+
+    NSMutableArray<NSString *> *sections = [NSMutableArray array];
+    [sections addObject:[NSString stringWithFormat:@"%@\nMethod: %@",
+                         status, method]];
+
+    for (const auto& diagnostic : match.diagnostics) {
+        NSString *message = [NSString stringWithUTF8String:diagnostic.c_str()];
+        if (message.length != 0) [sections addObject:message];
+    }
+
+    NSMutableArray<NSString *> *mappingLines = [NSMutableArray array];
+    for (const auto& mapping : match.mappings) {
+        if (mapping.disc_index >= normalized.discs.size()) continue;
+        const auto& disc = normalized.discs[mapping.disc_index];
+        if (mapping.track_index >= disc.tracks.size()) continue;
+        const auto& track = disc.tracks[mapping.track_index];
+
+        [mappingLines addObject:[NSString stringWithFormat:
+            @"File %lu → Disc %lu, %@ — %@",
+            (unsigned long)(mapping.file_index + 1),
+            (unsigned long)disc.disc_number,
+            [NSString stringWithUTF8String:track.canonical_position.c_str()] ?: @"",
+            [NSString stringWithUTF8String:track.title.c_str()] ?: @"(untitled)"]];
+    }
+    if (mappingLines.count != 0) {
+        [sections addObject:[mappingLines componentsJoinedByString:@"\n"]];
+    }
+    if (match.used_sequential_fallback) {
+        [sections addObject:@"The displayed sequential mapping is a starting suggestion, not an automatic match."];
+    }
+    return [sections componentsJoinedByString:@"\n\n"];
+}
+
+static void FetchSelectedRelease(NSString *releaseID, std::vector<discogger::model::AudioTrackMetadata> selectedFiles) {
     [DiscogsAPIClient fetchReleaseWithID:releaseID
                               completion:^(NSDictionary *release,
                                            NSHTTPURLResponse *response,
@@ -732,9 +835,26 @@ static void FetchSelectedRelease(NSString *releaseID) {
                 return;
             }
 
+            NSString *releaseDetails = discogger::model::release_summary(parsedRelease, 10);
+            if (!selectedFiles.empty()) {
+                discogger::model::TrackNormalizationResult normalized;
+                std::string normalizationError;
+                if (discogger::model::normalize_tracklist(parsedRelease, normalized, normalizationError)) {
+                    const auto match = discogger::model::match_tracks(selectedFiles, normalized);
+                    releaseDetails = [NSString stringWithFormat:@"%@\n\nSelected-file matching (%lu files):\n%@",
+                                      releaseDetails,
+                                      (unsigned long)selectedFiles.size(),
+                                      TrackMatchDescription(match, normalized)];
+                } else {
+                    NSString *message = [NSString stringWithUTF8String:normalizationError.c_str()] ?: @"Could not normalize tracklist.";
+                    releaseDetails = [NSString stringWithFormat:@"%@\n\nTrack matching unavailable:\n%@",
+                                      releaseDetails, message];
+                }
+            }
+
             NSAlert *alert = [[NSAlert alloc] init];
             alert.messageText = @"Discogs release retrieved";
-            alert.informativeText = discogger::model::release_summary(parsedRelease, 10);
+            alert.informativeText = releaseDetails;
             [alert addButtonWithTitle:@"Open on Discogs"];
             [alert addButtonWithTitle:@"Close"];
             if ([alert runModal] == NSAlertFirstButtonReturn) {
@@ -771,7 +891,7 @@ public:
         return true;
     }
 
-    void context_command(unsigned p_index, metadb_handle_list_cref, const GUID&) override {
+    void context_command(unsigned p_index, metadb_handle_list_cref selectedItems, const GUID&) override {
         if (p_index != 0) return;
 
         if (g_discogsSearchShuttingDown) return;
@@ -792,9 +912,10 @@ public:
             }
         }
 
+        const auto selectedFiles = ReadSelectedAudioMetadata(selectedItems);
         DiscogsSearchWindowController *controller =
             [[DiscogsSearchWindowController alloc] initWithSelectionHandler:^(NSString *releaseID) {
-                FetchSelectedRelease(releaseID);
+                FetchSelectedRelease(releaseID, selectedFiles);
             }];
         if (controller == nil) return;
 
