@@ -205,27 +205,6 @@ std::string joined_format_names(const std::vector<Format>& formats) {
 
 } // namespace
 
-std::size_t Release::disc_count() const noexcept {
-    std::size_t count = 0;
-    for (const auto& format : formats) {
-        int quantity = 1;
-        if (!format.quantity.empty()) {
-            const char *first = format.quantity.data();
-            const char *last = first + format.quantity.size();
-            int parsedQuantity = 0;
-            auto parsed = std::from_chars(first, last, parsedQuantity);
-            if (parsed.ec == std::errc{} && parsed.ptr == last && parsedQuantity > 0) {
-                quantity = parsedQuantity;
-            }
-        }
-
-        if (format.name == "Box Set" || format.name == "All Media") continue;
-        if (format.name == "File") count += 1;
-        else count += static_cast<std::size_t>(quantity);
-    }
-    return count;
-}
-
 std::size_t Release::track_count() const noexcept {
     std::size_t count = 0;
     const auto countTracks = [&count](const auto& self, const std::vector<Track>& tracks) -> void {
@@ -267,10 +246,10 @@ bool parse_release(NSDictionary *payload, Release& output, std::string& error) {
     if (release.year.empty() && release.released.size() >= 4) {
         release.year = release.released.substr(0, 4);
     }
-    if (release.released.size() >= 7 && release.released[4] == '-') {
+    if (release.released.size() >= 7 && release.released[4] == '-' && release.released.substr(5, 2) != "00") {
         release.release_month = release.released.substr(5, 2);
     }
-    if (release.released.size() >= 10 && release.released[7] == '-') {
+    if (release.released.size() >= 10 && release.released[7] == '-' && release.released.substr(8, 2) != "00") {
         release.release_day = release.released.substr(8, 2);
     }
     release.country = string_value(object[@"country"]);
