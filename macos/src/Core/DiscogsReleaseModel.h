@@ -113,7 +113,6 @@ struct Release {
     std::vector<std::string> videos;
     std::vector<Track> tracklist;
 
-    std::size_t disc_count() const noexcept;
     std::size_t track_count() const noexcept;
     bool has_track_durations() const noexcept;
 };
