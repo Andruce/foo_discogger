@@ -262,7 +262,7 @@ static NSString *SearchJoinValues(id values, NSString *dictionaryKey) {
         NSString *part = nil;
         if ([value isKindOfClass:[NSString class]]) {
             part = value;
-        } else if ([value isKindOfClass:[NSDictionary class]]) {
+        } else if ([value isKindOfClass:[NSDictionary class]] && dictionaryKey.length != 0) {
             part = SearchString(value[dictionaryKey], @"");
         }
         if (part.length != 0) [parts addObject:part];
