@@ -97,7 +97,7 @@ for library in "${SDK_LIBRARIES[@]}"; do
         echo "SDK build did not produce the expected library: $library" >&2
         exit 1
     }
-    lipo -verify_arch arm64 "$library" || {
+    lipo "$library" -verify_arch arm64 || {
         echo "SDK library is not an arm64 binary: $library" >&2
         exit 1
     }
