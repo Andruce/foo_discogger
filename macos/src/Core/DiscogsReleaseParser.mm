@@ -1,4 +1,5 @@
 #import "DiscogsReleaseParser.h"
+#include "DiscogsTrackNormalizer.h"
 
 #include <algorithm>
 #include <charconv>
@@ -430,7 +431,38 @@ NSString *release_summary(const Release& release, NSUInteger maximum_track_lines
     }();
 
     std::vector<std::string> trackLines;
-    append_track_lines(release.tracklist, trackLines, maximum_track_lines);
+    std::size_t shownTrackCount = 0;
+    TrackNormalizationResult normalized;
+    std::string normalizationError;
+    if (normalize_tracklist(release, normalized, normalizationError)) {
+        for (const auto& disc : normalized.discs) {
+            if (disc.tracks.empty() || shownTrackCount >= maximum_track_lines) continue;
+
+            std::string discHeading = "Disc " + std::to_string(disc.disc_number);
+            if (!disc.format.empty()) discHeading += " (" + disc.format + ")";
+            trackLines.emplace_back(std::move(discHeading));
+
+            std::string lastHeading;
+            for (const auto& track : disc.tracks) {
+                if (shownTrackCount >= maximum_track_lines) break;
+
+                if (!track.heading.empty() && track.heading != lastHeading) {
+                    trackLines.emplace_back("  [" + track.heading + "]");
+                    lastHeading = track.heading;
+                }
+
+                std::string line = "  " + track.canonical_position + ". ";
+                if (!track.index_title.empty()) line += track.index_title + " — ";
+                line += track.title;
+                if (!track.duration.empty()) line += " (" + track.duration + ")";
+                trackLines.emplace_back(std::move(line));
+                ++shownTrackCount;
+            }
+        }
+    } else {
+        append_track_lines(release.tracklist, trackLines, maximum_track_lines);
+        shownTrackCount = trackLines.size();
+    }
 
     NSMutableArray<NSString *> *summary = [NSMutableArray array];
     [summary addObject:[NSString stringWithFormat:@"%@\nArtist: %@",
@@ -452,7 +484,7 @@ NSString *release_summary(const Release& release, NSUInteger maximum_track_lines
         NSMutableArray<NSString *> *lines = [NSMutableArray arrayWithCapacity:trackLines.size()];
         for (const auto& line : trackLines) [lines addObject:ns_string(line)];
         [summary addObject:[lines componentsJoinedByString:@"\n"]];
-        if (release.track_count() > trackLines.size()) {
+        if (release.track_count() > shownTrackCount) {
             [summary addObject:@"(Additional tracklist entries omitted from this preview.)"];
         }
     }
