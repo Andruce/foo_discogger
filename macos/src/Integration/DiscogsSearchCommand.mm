@@ -949,14 +949,14 @@ static NSMutableArray<DiscogsTrackMatchWindowController *> *g_discogsTrackMatchW
             initWithFrame:NSMakeRect(5, 2, MAX(100.0, tableColumn.width - 10.0), 29.0)
                 pullsDown:NO];
         [popup addItemWithTitle:@"— Unassigned —"];
-        popup.itemArray.lastObject.tag = 0;
+        popup.menu.itemArray.lastObject.tag = 0;
 
         for (std::size_t flatIndex = 0; flatIndex < _trackReferences.size(); ++flatIndex) {
             const auto reference = _trackReferences[flatIndex];
             const auto& disc = _normalized.discs[reference.first];
             const auto& track = disc.tracks[reference.second];
             [popup addItemWithTitle:TrackAssignmentTitle(disc, track)];
-            popup.itemArray.lastObject.tag = (NSInteger)(flatIndex + 1);
+            popup.menu.itemArray.lastObject.tag = (NSInteger)(flatIndex + 1);
         }
 
         const auto& mapping = _mappings[(std::size_t)row];
