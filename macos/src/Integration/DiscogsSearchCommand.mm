@@ -481,7 +481,7 @@ static NSMutableArray<DiscogsSearchWindowController *> *g_discogsSearchWindows =
             self->_totalItems = MAX((NSInteger)0, [pagination[@"items"] integerValue]);
 
             [self->_tableView reloadData];
-            self->_tableView.selectedRow = -1;
+            [self->_tableView deselectAll:nil];
             self->_fetchButton.enabled = NO;
             self->_previousButton.enabled = self->_page > 1;
             self->_nextButton.enabled = self->_page < self->_pages;
