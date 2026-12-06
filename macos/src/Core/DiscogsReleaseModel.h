@@ -12,6 +12,7 @@ struct ArtistCredit {
     std::string name_variation;
     std::string join;
     std::string role;
+    std::string tracks;
     std::string resource_url;
 };
 
@@ -26,6 +27,13 @@ struct Company {
     std::string name;
     std::string catalog_number;
     std::string entity_type_name;
+};
+
+struct Series {
+    std::string id;
+    std::string name;
+    std::string resource_url;
+    std::string catalog_number;
 };
 
 struct Format {
@@ -70,6 +78,9 @@ struct Release {
     std::string title;
     std::string year;
     std::string released;
+    std::string release_date;
+    std::string release_month;
+    std::string release_day;
     std::string country;
     std::string notes;
     std::string data_quality;
@@ -77,6 +88,17 @@ struct Release {
     std::string resource_url;
     std::string master_id;
     std::string artists_sort;
+    std::string barcode;
+    std::string estimated_weight;
+    std::string format_quantity;
+    std::string discogs_status;
+    std::string members_have;
+    std::string members_want;
+    std::string average_rating;
+    std::string rating_votes;
+    std::string submitted_by;
+    std::string date_added;
+    std::string date_changed;
 
     std::vector<std::string> genres;
     std::vector<std::string> styles;
@@ -84,11 +106,14 @@ struct Release {
     std::vector<ArtistCredit> extra_artists;
     std::vector<Label> labels;
     std::vector<Company> companies;
+    std::vector<Series> series;
     std::vector<Format> formats;
     std::vector<Identifier> identifiers;
     std::vector<Image> images;
+    std::vector<std::string> videos;
     std::vector<Track> tracklist;
 
+    std::size_t disc_count() const noexcept;
     std::size_t track_count() const noexcept;
     bool has_track_durations() const noexcept;
 };
