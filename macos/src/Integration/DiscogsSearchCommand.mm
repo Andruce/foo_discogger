@@ -276,6 +276,7 @@ static NSMutableArray<DiscogsSearchWindowController *> *g_discogsSearchWindows =
 @interface DiscogsSearchWindowController : NSObject <NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate>
 - (instancetype)initWithSelectionHandler:(void (^)(NSString *releaseID))selectionHandler;
 - (void)showWindow;
+- (BOOL)isWindowClosed;
 - (void)closeForComponentUnload;
 @end
 
@@ -295,6 +296,8 @@ static NSMutableArray<DiscogsSearchWindowController *> *g_discogsSearchWindows =
     NSInteger _pages;
     NSInteger _totalItems;
     BOOL _loading;
+    BOOL _windowClosed;
+    BOOL _componentShuttingDown;
     void (^_selectionHandler)(NSString *releaseID);
 }
 
@@ -587,27 +590,64 @@ static NSMutableArray<DiscogsSearchWindowController *> *g_discogsSearchWindows =
     (void)keepAlive;
 }
 
-- (void)closeForComponentUnload {
-    // Detach delegates before closing so AppKit cannot call back into a component
-    // that foobar2000 is in the process of unloading.
+- (BOOL)isWindowClosed {
+    return _windowClosed;
+}
+
+- (void)detachWindowCallbacks {
     _window.delegate = nil;
     _tableView.delegate = nil;
     _tableView.dataSource = nil;
-    [_window orderOut:nil];
-    [_window close];
-    _window = nil;
+
+    _searchButton.target = nil;
+    _previousButton.target = nil;
+    _nextButton.target = nil;
+    _fetchButton.target = nil;
 }
 
-- (void)windowWillClose:(NSNotification *)notification {
-    // The registry may be this controller's only owner. Keep it alive through
-    // the entire delegate callback while removing it from that registry.
+- (void)closeForComponentUnload {
+    // Do not mutate the controller registry from inside AppKit's delegate
+    // callback. The shutdown loop removes registry ownership first and holds
+    // this controller strongly until all window teardown is complete.
     __attribute__((objc_precise_lifetime))
     DiscogsSearchWindowController *keepAlive = self;
 
-    _window.delegate = nil;
-    _tableView.delegate = nil;
-    _tableView.dataSource = nil;
-    [g_discogsSearchWindows removeObjectIdenticalTo:self];
+    _componentShuttingDown = YES;
+    [self detachWindowCallbacks];
+
+    NSWindow *window = _window;
+    if (window != nil && !_windowClosed) {
+        [window orderOut:nil];
+        [window close];
+    }
+    _windowClosed = YES;
+
+    // Release the window tree only after close has returned.
+    _window = nil;
+    _tableView = nil;
+    _artistField = nil;
+    _releaseTitleField = nil;
+    _statusLabel = nil;
+    _pageLabel = nil;
+    _searchButton = nil;
+    _previousButton = nil;
+    _nextButton = nil;
+    _fetchButton = nil;
+    _results = @[];
+    _selectionHandler = nil;
+    (void)keepAlive;
+}
+
+- (void)windowWillClose:(NSNotification *)notification {
+    // AppKit calls this while NSWindow is still processing close. Keep the
+    // controller in the registry and defer destruction to a safe later point.
+    __attribute__((objc_precise_lifetime))
+    DiscogsSearchWindowController *keepAlive = self;
+
+    _windowClosed = YES;
+    [self detachWindowCallbacks];
+    _results = @[];
+    _selectionHandler = nil;
     (void)keepAlive;
 }
 
@@ -618,15 +658,18 @@ static BOOL g_discogsSearchShuttingDown = NO;
 static void CloseSearchWindowsOnMainThread(void) {
     g_discogsSearchShuttingDown = YES;
 
-    // Keep a snapshot alive while delegates are detached and windows close.
-    NSArray<DiscogsSearchWindowController *> *controllers = [g_discogsSearchWindows copy];
-    [g_discogsSearchWindows removeAllObjects];
-
-    for (DiscogsSearchWindowController *controller in controllers) {
-        [controller closeForComponentUnload];
+    // Avoid creating a copied NSCFArray during NSApplication shutdown. Remove
+    // one controller at a time, retaining it locally through AppKit teardown.
+    @autoreleasepool {
+        while (g_discogsSearchWindows.count != 0) {
+            DiscogsSearchWindowController *controller = g_discogsSearchWindows.lastObject;
+            [g_discogsSearchWindows removeLastObject];
+            [controller closeForComponentUnload];
+        }
     }
 
-    g_discogsSearchWindows = nil;
+    // Leave the now-empty registry alive until process teardown. In particular,
+    // do not release the global Foundation container while AppKit is unwinding.
 }
 
 // Called from the foobar2000 initquit service before this component is unloaded.
@@ -781,6 +824,16 @@ public:
 
         if (g_discogsSearchWindows == nil) {
             g_discogsSearchWindows = [[NSMutableArray alloc] init];
+        }
+
+        // Controllers whose windows were closed by the user are retained until
+        // this safe point, rather than being destroyed inside windowWillClose:.
+        for (NSInteger i = (NSInteger)g_discogsSearchWindows.count - 1; i >= 0; --i) {
+            DiscogsSearchWindowController *oldController = g_discogsSearchWindows[(NSUInteger)i];
+            if (oldController.isWindowClosed) {
+                [g_discogsSearchWindows removeObjectAtIndex:(NSUInteger)i];
+                [oldController closeForComponentUnload];
+            }
         }
 
         DiscogsSearchWindowController *controller =
