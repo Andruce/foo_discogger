@@ -2,7 +2,9 @@
 
 ## Current baseline
 
-The native target contains the SDK integration, a native `.component` bundle, an AppKit / Foundation integration layer, and Apple Silicon CI build scripts. The component has been confirmed to load in native foobar2000 on Apple Silicon.
+The native target contains the SDK integration, a native `.component` bundle, an AppKit / Foundation integration layer, and Apple Silicon CI build scripts. The component loads in native foobar2000 on Apple Silicon. OAuth 1.0a with Keychain-backed credentials, database search with pagination, release-by-ID retrieval, and repeated search-window open/close are implemented and have been exercised on the user's Apple Silicon system.
+
+The first platform-independent C++ release model is now in place. Both direct lookup and search-result selection parse the Discogs release response into the same model before displaying it. It preserves release metadata, community data, artists and track-scoped credits, labels, companies, series, formats, identifiers, artwork references, video URLs, and nested tracklist entries. Track durations are normalized to seconds where the Discogs value is valid. This is a domain-model foundation, not yet the original tagging engine.
 
 ### Implemented in the first functional slice
 
@@ -50,11 +52,12 @@ These files currently include `stdafx.h` or use foobar2000 SDK interfaces. Each 
 - [x] Implement release-by-ID HTTPS transport.
 - [x] Parse and display core release metadata.
 - [x] Respect response rate-limit information and avoid persistent response caching.
-- [ ] Implement database search and pagination.
-- [ ] Add OAuth 1.0a credentials and request signing.
+- [x] Implement database search and pagination.
+- [x] Add OAuth 1.0a credentials and request signing.
 
 ### Phase C — portable domain and tagging core
-- [ ] Extract portable entity and JSON model code.
+- [x] Introduce a platform-independent C++ release/track model and native Foundation JSON adapter.
+- [ ] Complete the legacy entity model, including track-position normalization, disc grouping, credit distribution, and any remaining tag-exposed fields.
 - [ ] Port tag mapping, multivalue formatting, and track-matching logic.
 - [ ] Add foobar2000 metadata read/write integration.
 
@@ -68,6 +71,7 @@ These files currently include `stdafx.h` or use foobar2000 SDK interfaces. Each 
 
 ### Phase E — functional verification
 - Test OAuth identity, Discogs search, pagination, rate limiting and retries.
+- Test model parsing against representative Discogs releases, including headings, indexes, subtracks, multi-disc releases, extra artist credits, and missing/irregular durations.
 - Test exact release selection, matching and multivalue tags.
 - Test write/update modes on copied test audio files.
 - Test artwork downloads and supported artwork types.
