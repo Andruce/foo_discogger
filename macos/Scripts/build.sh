@@ -58,7 +58,7 @@ ARTIFACT="$BUILD_DIR/artifacts/foo_discogger-macos-arm64.zip"
     exit 1
 }
 
-lipo -verify_arch arm64 "$BINARY"
+lipo "$BINARY" -verify_arch arm64
 file "$BINARY"
 rm -f "$ARTIFACT"
 ditto -c -k --sequesterRsrc --keepParent "$COMPONENT" "$ARTIFACT"
