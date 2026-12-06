@@ -3,6 +3,9 @@
 
 #include <string>
 
+// Implemented by the native search-window integration.
+void DiscoggerCloseSearchWindows(void);
+
 // Retain the existing component identity/version. This is a native bundle,
 // not a renamed Windows DLL.
 DECLARE_COMPONENT_VERSION(
@@ -339,10 +342,13 @@ class discogger_mac_initquit : public initquit {
 public:
     void on_init() override {
         console::info("Discogger macOS component initialized.");
-        console::info("Connect Discogs account and release lookup commands are available under Tagging > Discogger.");
+        console::info("Connect, search, and release lookup commands are available under Tagging > Discogger.");
     }
 
     void on_quit() override {
+        // Close native windows while this component's Objective-C++ code is
+        // still loaded; do not leave AppKit delegates pointing into an unloading bundle.
+        DiscoggerCloseSearchWindows();
         console::info("Discogger macOS component unloaded.");
     }
 };
