@@ -63,7 +63,8 @@ These files currently include `stdafx.h` or use foobar2000 SDK interfaces. Each 
 - [x] Normalize common Discogs track positions into a disc/track representation and display the normalized structure in release previews.
 - [x] Add focused native tests for multi-disc positions, vinyl sides, headings/indexes, artist inheritance, durations, and sequential fallback.
 - [x] Implement a platform-independent matching engine for duration matching, DISCNUMBER/TRACKNUMBER matching, strategy conflicts, and sequential-assumption fallback.
-- [ ] Connect foobar2000 file metadata and duration reads to the matching engine and present editable manual mappings.
+- [x] Connect selected foobar2000 file metadata and durations to the matching engine and preview proposed mappings with diagnostics.
+- [ ] Add editable manual mappings and allow the user to resolve or override ambiguous matches.
 - [ ] Port tag mapping and multivalue formatting.
 - [ ] Add foobar2000 metadata write/update integration.
 
@@ -79,6 +80,7 @@ These files currently include `stdafx.h` or use foobar2000 SDK interfaces. Each 
 - Test OAuth identity, Discogs search, pagination, rate limiting and retries.
 - Test model parsing and track normalization against representative Discogs releases, including headings, indexes, subtracks, multi-disc releases, extra artist credits, Roman/alphabetic positions, and missing/irregular durations.
 - Test duration matching, DISCNUMBER/TRACKNUMBER matching, duplicate detection, strategy conflicts, and sequential fallback.
+- Test selected-file metadata capture and proposed mapping display in native foobar2000.
 - Test exact release selection, user-corrected matching and multivalue tags.
 - Test write/update modes on copied test audio files.
 - Test artwork downloads and supported artwork types.
