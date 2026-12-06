@@ -2,7 +2,7 @@
 
 This directory contains the native macOS port of `foo_discogger`, separate from the existing Windows implementation.
 
-> **Port status: functional API and search prototype.** The native component bundle and lifecycle load successfully. Discogs OAuth 1.0a authorization is implemented with credentials stored in macOS Keychain. The component can fetch a release by ID and search the Discogs release database with paginated native results. Full metadata-to-foobar2000 tag mapping/writing, artwork handling, and the complete original GUI remain under development.
+> **Port status: native API/search and initial release-domain layer.** The native component bundle and lifecycle load successfully. Discogs OAuth 1.0a authorization is implemented with credentials stored in macOS Keychain. The component can fetch releases by ID, search the Discogs release database with paginated native results, and parse selected releases into a platform-independent C++ model. The model captures release metadata, credits, labels, formats, identifiers, images, videos, and nested tracklist entries. Automatic/manual track matching, tag mapping and writing, artwork operations, preferences, and the remaining original workflows are still under development.
 
 ## Target
 
@@ -22,7 +22,7 @@ This directory contains the native macOS port of `foo_discogger`, separate from 
 
 Database search uses the authenticated `GET /database/search` endpoint with `type=release`, artist/release-title filters, and the `page` / `per_page` pagination parameters. Selecting a result fetches its full `/releases/{id}` record. Both requests send the component User-Agent and use the OAuth credentials from Keychain.
 
-The current search/lookup UI previews fetched release details. The complete field mapping and write-back into foobar2000 track tags is still being reconciled with the legacy Windows implementation.
+The search and lookup UI previews release details from the shared native domain model. The model is the starting point for track matching and tag generation; it does not yet write metadata to foobar2000 files.
 
 ## Local build
 
