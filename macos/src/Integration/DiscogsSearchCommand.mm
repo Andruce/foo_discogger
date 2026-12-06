@@ -4,9 +4,11 @@
 #import "../Core/DiscogsReleaseParser.h"
 #import "../Core/DiscogsTrackNormalizer.h"
 #import "../Core/DiscogsTrackMatcher.h"
+#import "../Core/DiscogsTagPreview.h"
 #import <Security/Security.h>
 
 #include <cmath>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -681,6 +683,7 @@ struct SelectedAudioFileMetadata {
     discogger::model::AudioTrackMetadata matching;
     std::string title;
     std::string artist;
+    discogger::model::ExistingTagValues existing_tags;
 };
 
 static NSString *TrackDisplayString(const std::string& value, NSString *fallback) {
@@ -768,7 +771,8 @@ static NSMutableArray<DiscogsTrackMatchWindowController *> *g_discogsTrackMatchW
                                 files:(const std::vector<SelectedAudioFileMetadata>&)files
                            normalized:(const discogger::model::TrackNormalizationResult&)normalized
                                 match:(const discogger::model::TrackMatchResult&)match
-                         acceptedBlock:(void (^)(NSString *mappingSummary))acceptedBlock;
+                         acceptedBlock:(void (^)(NSString *mappingSummary,
+                             std::vector<discogger::model::TrackMapping> mappings))acceptedBlock;
 - (void)showWindow;
 - (BOOL)isWindowClosed;
 - (void)closeForComponentUnload;
@@ -787,7 +791,8 @@ static NSMutableArray<DiscogsTrackMatchWindowController *> *g_discogsTrackMatchW
     discogger::model::TrackMatchResult _initialMatch;
     std::vector<std::pair<std::size_t, std::size_t>> _trackReferences;
     std::vector<discogger::model::TrackMapping> _mappings;
-    void (^_acceptedBlock)(NSString *mappingSummary);
+    void (^_acceptedBlock)(NSString *mappingSummary,
+        std::vector<discogger::model::TrackMapping> mappings);
     BOOL _windowClosed;
     BOOL _callbacksDetached;
     BOOL _componentShuttingDown;
@@ -798,7 +803,8 @@ static NSMutableArray<DiscogsTrackMatchWindowController *> *g_discogsTrackMatchW
                                 files:(const std::vector<SelectedAudioFileMetadata>&)files
                            normalized:(const discogger::model::TrackNormalizationResult&)normalized
                                 match:(const discogger::model::TrackMatchResult&)match
-                         acceptedBlock:(void (^)(NSString *mappingSummary))acceptedBlock {
+                         acceptedBlock:(void (^)(NSString *mappingSummary,
+                             std::vector<discogger::model::TrackMapping> mappings))acceptedBlock {
     self = [super init];
     if (self == nil) return nil;
 
@@ -1129,11 +1135,13 @@ static NSMutableArray<DiscogsTrackMatchWindowController *> *g_discogsTrackMatchW
     }
 
     NSString *summary = [lines componentsJoinedByString:@"\n"];
-    void (^handler)(NSString *) = [_acceptedBlock copy];
+    void (^handler)(NSString *, std::vector<discogger::model::TrackMapping>) =
+        [_acceptedBlock copy];
+    std::vector<discogger::model::TrackMapping> confirmedMappings = _mappings;
     __attribute__((objc_precise_lifetime))
     DiscogsTrackMatchWindowController *keepAlive = self;
     [_window close];
-    if (handler != nil) handler(summary);
+    if (handler != nil) handler(summary, std::move(confirmedMappings));
     (void)keepAlive;
 }
 
@@ -1201,6 +1209,279 @@ static void PruneClosedTrackMatchWindows(void) {
     }
 }
 
+static NSString *TagPreviewValuesText(
+    const std::vector<std::string>& values) {
+    if (values.empty()) return @"—";
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    for (const auto& value : values) {
+        NSString *part = [NSString stringWithUTF8String:value.c_str()];
+        if (part.length != 0) [parts addObject:part];
+    }
+    return parts.count != 0 ? [parts componentsJoinedByString:@" ; "] : @"—";
+}
+
+static NSString *TagPreviewActionTitle(
+    const discogger::model::TagPreviewRow& row) {
+    using discogger::model::TagPreviewAction;
+    switch (row.action) {
+        case TagPreviewAction::add: return @"Add when applied";
+        case TagPreviewAction::update: return @"Update when applied";
+        case TagPreviewAction::keep_existing:
+            return row.proposed_values.empty()
+                ? @"Keep existing (blank source)"
+                : @"Keep existing (updates disabled)";
+        case TagPreviewAction::unchanged: return @"Unchanged";
+    }
+    return @"—";
+}
+
+@class DiscogsTagPreviewWindowController;
+static NSMutableArray<DiscogsTagPreviewWindowController *> *g_discogsTagPreviewWindows = nil;
+
+@interface DiscogsTagPreviewWindowController :
+    NSObject <NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate>
+- (instancetype)initWithReleaseTitle:(NSString *)releaseTitle
+                              files:(const std::vector<SelectedAudioFileMetadata>&)files
+                               rows:(const std::vector<discogger::model::TagPreviewRow>&)rows
+                      mappingSummary:(NSString *)mappingSummary;
+- (void)showWindow;
+- (BOOL)isWindowClosed;
+- (void)closeForComponentUnload;
+@end
+
+@implementation DiscogsTagPreviewWindowController {
+    NSWindow *_window;
+    NSTableView *_tableView;
+    NSTextView *_summaryTextView;
+    NSTextField *_statusLabel;
+    NSButton *_closeButton;
+    std::vector<SelectedAudioFileMetadata> _files;
+    std::vector<discogger::model::TagPreviewRow> _rows;
+    BOOL _windowClosed;
+    BOOL _callbacksDetached;
+    BOOL _componentShuttingDown;
+}
+
+- (instancetype)initWithReleaseTitle:(NSString *)releaseTitle
+                              files:(const std::vector<SelectedAudioFileMetadata>&)files
+                               rows:(const std::vector<discogger::model::TagPreviewRow>&)rows
+                      mappingSummary:(NSString *)mappingSummary {
+    self = [super init];
+    if (self == nil) return nil;
+
+    _files = files;
+    _rows = rows;
+
+    _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1240, 720)
+                                          styleMask:(NSWindowStyleMaskTitled |
+                                                     NSWindowStyleMaskClosable |
+                                                     NSWindowStyleMaskMiniaturizable |
+                                                     NSWindowStyleMaskResizable)
+                                            backing:NSBackingStoreBuffered
+                                              defer:NO];
+    _window.releasedWhenClosed = NO;
+    _window.title = [NSString stringWithFormat:@"Tag preview — %@",
+                     releaseTitle.length != 0 ? releaseTitle : @"Discogs release"];
+    _window.minSize = NSMakeSize(930, 540);
+    _window.delegate = self;
+
+    NSView *content = _window.contentView;
+
+    NSTextField *heading = [NSTextField labelWithString:
+        @"Read-only preview of the common built-in Discogger tags. No metadata will be changed by this window."];
+    heading.frame = NSMakeRect(20, 685, 1200, 22);
+    heading.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
+    [content addSubview:heading];
+
+    NSScrollView *summaryScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(20, 565, 1200, 105)];
+    summaryScroll.hasVerticalScroller = YES;
+    summaryScroll.hasHorizontalScroller = NO;
+    summaryScroll.autohidesScrollers = YES;
+    summaryScroll.borderType = NSBezelBorder;
+    summaryScroll.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
+    _summaryTextView = [[NSTextView alloc] initWithFrame:summaryScroll.bounds];
+    _summaryTextView.editable = NO;
+    _summaryTextView.selectable = YES;
+    _summaryTextView.richText = NO;
+    _summaryTextView.font = [NSFont systemFontOfSize:11.0];
+    _summaryTextView.textContainerInset = NSMakeSize(8.0, 6.0);
+    _summaryTextView.string = mappingSummary ?: @"Confirmed file-to-track mapping.";
+    summaryScroll.documentView = _summaryTextView;
+    [content addSubview:summaryScroll];
+
+    NSScrollView *tableScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(20, 80, 1200, 470)];
+    tableScroll.hasVerticalScroller = YES;
+    tableScroll.hasHorizontalScroller = YES;
+    tableScroll.autohidesScrollers = YES;
+    tableScroll.borderType = NSBezelBorder;
+    tableScroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+
+    _tableView = [[NSTableView alloc] initWithFrame:tableScroll.bounds];
+    _tableView.usesAlternatingRowBackgroundColors = YES;
+    _tableView.rowHeight = 27.0;
+    _tableView.allowsEmptySelection = YES;
+    _tableView.allowsMultipleSelection = NO;
+    _tableView.columnAutoresizingStyle = NSTableViewLastColumnOnlyAutoresizingStyle;
+    _tableView.dataSource = self;
+    _tableView.delegate = self;
+
+    NSArray<NSDictionary *> *columns = @[
+        @{@"id": @"file", @"title": @"Selected file", @"width": @245},
+        @{@"id": @"tag", @"title": @"Tag field", @"width": @155},
+        @{@"id": @"existing", @"title": @"Existing value(s)", @"width": @290},
+        @{@"id": @"proposed", @"title": @"Discogs value(s)", @"width": @330},
+        @{@"id": @"action", @"title": @"Default action", @"width": @180}
+    ];
+    for (NSDictionary *definition in columns) {
+        NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:definition[@"id"]];
+        column.title = definition[@"title"];
+        column.width = [definition[@"width"] doubleValue];
+        column.minWidth = 90.0;
+        [_tableView addTableColumn:column];
+    }
+
+    tableScroll.documentView = _tableView;
+    [content addSubview:tableScroll];
+
+    std::size_t addCount = 0, updateCount = 0, keepCount = 0, sameCount = 0;
+    for (const auto& row : _rows) {
+        switch (row.action) {
+            case discogger::model::TagPreviewAction::add: ++addCount; break;
+            case discogger::model::TagPreviewAction::update: ++updateCount; break;
+            case discogger::model::TagPreviewAction::keep_existing: ++keepCount; break;
+            case discogger::model::TagPreviewAction::unchanged: ++sameCount; break;
+        }
+    }
+    _statusLabel = [NSTextField labelWithString:[NSString stringWithFormat:
+        @"%lu preview rows · %lu additions · %lu updates · %lu existing values preserved · %lu unchanged",
+        (unsigned long)_rows.size(), (unsigned long)addCount, (unsigned long)updateCount,
+        (unsigned long)keepCount, (unsigned long)sameCount]];
+    _statusLabel.frame = NSMakeRect(20, 35, 965, 24);
+    _statusLabel.autoresizingMask = NSViewWidthSizable | NSViewMaxYMargin;
+    [content addSubview:_statusLabel];
+
+    _closeButton = [NSButton buttonWithTitle:@"Close"
+                                       target:self
+                                       action:@selector(closePressed:)];
+    _closeButton.frame = NSMakeRect(1110, 29, 110, 32);
+    _closeButton.autoresizingMask = NSViewMinXMargin | NSViewMaxYMargin;
+    _closeButton.keyEquivalent = @"\r";
+    [content addSubview:_closeButton];
+
+    return self;
+}
+
+- (void)showWindow {
+    [_tableView reloadData];
+    [_window center];
+    [_window makeKeyAndOrderFront:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+}
+
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
+    return (NSInteger)_rows.size();
+}
+
+- (NSView *)tableView:(NSTableView *)tableView
+   viewForTableColumn:(NSTableColumn *)tableColumn
+                  row:(NSInteger)row {
+    if (row < 0 || (std::size_t)row >= _rows.size()) return nil;
+
+    const auto& preview = _rows[(std::size_t)row];
+    NSString *identifier = tableColumn.identifier;
+    NSString *value = @"";
+
+    if ([identifier isEqualToString:@"file"]) {
+        if (preview.file_index >= _files.size()) return nil;
+        const auto& file = _files[preview.file_index];
+        NSString *title = TrackDisplayString(file.title,
+            [NSString stringWithFormat:@"Selected file %02ld", (long)(preview.file_index + 1)]);
+        NSString *artist = TrackDisplayString(file.artist, @"");
+        value = artist.length != 0
+            ? [NSString stringWithFormat:@"%@ — %@", title, artist] : title;
+    } else if ([identifier isEqualToString:@"tag"]) {
+        value = [NSString stringWithUTF8String:preview.tag_name.c_str()] ?: @"";
+    } else if ([identifier isEqualToString:@"existing"]) {
+        value = TagPreviewValuesText(preview.existing_values);
+    } else if ([identifier isEqualToString:@"proposed"]) {
+        value = TagPreviewValuesText(preview.proposed_values);
+    } else if ([identifier isEqualToString:@"action"]) {
+        value = TagPreviewActionTitle(preview);
+    }
+
+    NSTableCellView *cell = [[NSTableCellView alloc]
+        initWithFrame:NSMakeRect(0, 0, tableColumn.width, 27)];
+    cell.identifier = identifier;
+    NSTextField *textField = [NSTextField labelWithString:value];
+    textField.frame = NSMakeRect(7, 3, MAX(40.0, tableColumn.width - 14.0), 21);
+    textField.lineBreakMode = NSLineBreakByTruncatingTail;
+    textField.toolTip = value;
+    cell.textField = textField;
+    [cell addSubview:textField];
+    return cell;
+}
+
+- (void)closePressed:(id)sender {
+    [_window close];
+}
+
+- (BOOL)isWindowClosed {
+    return _windowClosed;
+}
+
+- (void)detachWindowCallbacks {
+    if (_callbacksDetached) return;
+    _callbacksDetached = YES;
+    _window.delegate = nil;
+    _tableView.delegate = nil;
+    _tableView.dataSource = nil;
+    _closeButton.target = nil;
+}
+
+- (void)closeForComponentUnload {
+    __attribute__((objc_precise_lifetime))
+    DiscogsTagPreviewWindowController *keepAlive = self;
+    _componentShuttingDown = YES;
+    if (!_windowClosed) [self detachWindowCallbacks];
+
+    NSWindow *window = _window;
+    if (window != nil && !_windowClosed) {
+        [window orderOut:nil];
+        [window close];
+    }
+    _windowClosed = YES;
+    _window = nil;
+    _tableView = nil;
+    _summaryTextView = nil;
+    _statusLabel = nil;
+    _closeButton = nil;
+    _files.clear();
+    _rows.clear();
+    (void)keepAlive;
+}
+
+- (void)windowWillClose:(NSNotification *)notification {
+    __attribute__((objc_precise_lifetime))
+    DiscogsTagPreviewWindowController *keepAlive = self;
+    _windowClosed = YES;
+    [self detachWindowCallbacks];
+    _files.clear();
+    _rows.clear();
+    (void)keepAlive;
+}
+
+@end
+
+static void PruneClosedTagPreviewWindows(void) {
+    for (NSInteger i = (NSInteger)g_discogsTagPreviewWindows.count - 1; i >= 0; --i) {
+        DiscogsTagPreviewWindowController *controller =
+            g_discogsTagPreviewWindows[(NSUInteger)i];
+        if (controller.isWindowClosed) {
+            [g_discogsTagPreviewWindows removeObjectAtIndex:(NSUInteger)i];
+        }
+    }
+}
+
 static BOOL g_discogsSearchShuttingDown = NO;
 
 static void CloseSearchWindowsOnMainThread(void) {
@@ -1225,6 +1506,15 @@ static void CloseSearchWindowsOnMainThread(void) {
         while (g_discogsTrackMatchWindows.count != 0) {
             DiscogsTrackMatchWindowController *controller = g_discogsTrackMatchWindows.lastObject;
             [g_discogsTrackMatchWindows removeLastObject];
+            if (!controller.isWindowClosed) {
+                [controller closeForComponentUnload];
+            }
+        }
+    }
+    @autoreleasepool {
+        while (g_discogsTagPreviewWindows.count != 0) {
+            DiscogsTagPreviewWindowController *controller = g_discogsTagPreviewWindows.lastObject;
+            [g_discogsTagPreviewWindows removeLastObject];
             if (!controller.isWindowClosed) {
                 [controller closeForComponentUnload];
             }
@@ -1272,6 +1562,25 @@ ReadSelectedAudioMetadata(metadb_handle_list_cref selectedItems) {
         const double duration = item->get_length();
         file.matching.duration_seconds = std::isfinite(duration) && duration >= 0.0
             ? std::round(duration) : -1.0;
+
+        static const char * const previewTagNames[] = {
+            "ARTIST", "TITLE", "ALBUM", "DATE", "GENRE", "ALBUM ARTIST",
+            "TRACKNUMBER", "TOTALTRACKS", "DISCNUMBER", "TOTALDISCS", "STYLE",
+            "DISCOGS_LABEL", "DISCOGS_CATALOG", "DISCOGS_COUNTRY",
+            "DISCOGS_RELEASE_ID", "DISCOGS_MASTER_RELEASE_ID", "DISCOGS_ARTIST_ID",
+            "DISCOGS_LABEL_ID", "DISCOGS_RELEASED", "DISCOGS_RELEASE_YEAR",
+            "DISCOGS_RELEASE_MONTH", "DISCOGS_RATING", "DISCOGS_VOTES"
+        };
+        for (const char *tagName : previewTagNames) {
+            const t_size count = info.meta_get_count_by_name(tagName);
+            auto& values = file.existing_tags[tagName];
+            values.reserve(count);
+            for (t_size valueIndex = 0; valueIndex < count; ++valueIndex) {
+                const char *value = info.meta_get(tagName, valueIndex);
+                if (value != nullptr) values.emplace_back(value);
+            }
+            if (values.empty()) file.existing_tags.erase(tagName);
+        }
         result.emplace_back(std::move(file));
     }
     return result;
@@ -1340,18 +1649,44 @@ static void FetchSelectedRelease(NSString *releaseID,
                                            files:selectedFiles
                                       normalized:normalized
                                            match:match
-                                    acceptedBlock:^(NSString *mappingSummary) {
-                            NSAlert *accepted = [[NSAlert alloc] init];
-                            accepted.messageText = @"Track mapping confirmed";
-                            accepted.informativeText = [NSString stringWithFormat:
-                                @"The file-to-track assignments have been reviewed and confirmed. The mapping is not saved for later use yet.\n\n%@\n\nNo file metadata or audio files have been modified.",
-                                mappingSummary ?: @""];
-                            [accepted addButtonWithTitle:@"Open on Discogs"];
-                            [accepted addButtonWithTitle:@"Close"];
-                            if ([accepted runModal] == NSAlertFirstButtonReturn) {
-                                NSString *webURL = discogger::model::release_web_url(parsedRelease);
-                                NSURL *url = webURL.length != 0 ? [NSURL URLWithString:webURL] : nil;
-                                if (url != nil) [[NSWorkspace sharedWorkspace] openURL:url];
+                                    acceptedBlock:^(NSString *mappingSummary,
+                                                    std::vector<discogger::model::TrackMapping> confirmedMappings) {
+                            std::vector<discogger::model::ExistingTagValues> existingByFile;
+                            existingByFile.reserve(selectedFiles.size());
+                            for (const auto& file : selectedFiles) {
+                                existingByFile.push_back(file.existing_tags);
+                            }
+
+                            std::vector<discogger::model::TagPreviewRow> previewRows;
+                            std::string previewError;
+                            if (!discogger::model::build_default_tag_preview(
+                                    parsedRelease, normalized, confirmedMappings,
+                                    existingByFile, previewRows, previewError)) {
+                                NSAlert *previewAlert = [[NSAlert alloc] init];
+                                previewAlert.alertStyle = NSAlertStyleWarning;
+                                previewAlert.messageText = @"Could not build tag preview";
+                                previewAlert.informativeText =
+                                    [NSString stringWithUTF8String:previewError.c_str()]
+                                    ?: @"The confirmed mapping could not be used to generate a preview.";
+                                [previewAlert addButtonWithTitle:@"OK"];
+                                [previewAlert runModal];
+                                return;
+                            }
+
+                            if (g_discogsTagPreviewWindows == nil) {
+                                g_discogsTagPreviewWindows = [[NSMutableArray alloc] init];
+                            }
+                            PruneClosedTagPreviewWindows();
+
+                            DiscogsTagPreviewWindowController *previewController =
+                                [[DiscogsTagPreviewWindowController alloc]
+                                    initWithReleaseTitle:releaseTitle
+                                                  files:selectedFiles
+                                                   rows:previewRows
+                                          mappingSummary:mappingSummary];
+                            if (previewController != nil) {
+                                [g_discogsTagPreviewWindows addObject:previewController];
+                                [previewController showWindow];
                             }
                         }];
                     if (controller != nil) {
@@ -1428,6 +1763,7 @@ public:
         }
 
         PruneClosedTrackMatchWindows();
+        PruneClosedTagPreviewWindows();
         const auto selectedFiles = ReadSelectedAudioMetadata(selectedItems);
         DiscogsSearchWindowController *controller =
             [[DiscogsSearchWindowController alloc] initWithSelectionHandler:^(NSString *releaseID) {
