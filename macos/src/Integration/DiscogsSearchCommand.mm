@@ -298,6 +298,7 @@ static NSMutableArray<DiscogsSearchWindowController *> *g_discogsSearchWindows =
     BOOL _loading;
     BOOL _windowClosed;
     BOOL _componentShuttingDown;
+    BOOL _callbacksDetached;
     void (^_selectionHandler)(NSString *releaseID);
 }
 
@@ -474,6 +475,10 @@ static NSMutableArray<DiscogsSearchWindowController *> *g_discogsSearchWindows =
                                                  NSHTTPURLResponse *response,
                                                  NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
+            // A request may finish after the user closes the window. Do not
+            // touch any of its AppKit controls once the window lifecycle ends.
+            if (self->_windowClosed || self->_componentShuttingDown) return;
+
             self->_loading = NO;
             self->_searchButton.enabled = YES;
 
@@ -595,6 +600,11 @@ static NSMutableArray<DiscogsSearchWindowController *> *g_discogsSearchWindows =
 }
 
 - (void)detachWindowCallbacks {
+    // windowWillClose: and component cleanup can both reach this method.
+    // AppKit may already have torn down the window tree on the later call.
+    if (_callbacksDetached) return;
+    _callbacksDetached = YES;
+
     _window.delegate = nil;
     _tableView.delegate = nil;
     _tableView.dataSource = nil;
@@ -613,7 +623,7 @@ static NSMutableArray<DiscogsSearchWindowController *> *g_discogsSearchWindows =
     DiscogsSearchWindowController *keepAlive = self;
 
     _componentShuttingDown = YES;
-    [self detachWindowCallbacks];
+    if (!_windowClosed) [self detachWindowCallbacks];
 
     NSWindow *window = _window;
     if (window != nil && !_windowClosed) {
