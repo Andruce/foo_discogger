@@ -674,7 +674,11 @@ static void CloseSearchWindowsOnMainThread(void) {
         while (g_discogsSearchWindows.count != 0) {
             DiscogsSearchWindowController *controller = g_discogsSearchWindows.lastObject;
             [g_discogsSearchWindows removeLastObject];
-            [controller closeForComponentUnload];
+            // A user-closed window has already completed its AppKit teardown
+            // in windowWillClose:. Only windows still open need explicit close.
+            if (!controller.isWindowClosed) {
+                [controller closeForComponentUnload];
+            }
         }
     }
 
@@ -841,8 +845,10 @@ public:
         for (NSInteger i = (NSInteger)g_discogsSearchWindows.count - 1; i >= 0; --i) {
             DiscogsSearchWindowController *oldController = g_discogsSearchWindows[(NSUInteger)i];
             if (oldController.isWindowClosed) {
+                // windowWillClose: has already detached every AppKit callback.
+                // Do not run window teardown a second time: just drop registry
+                // ownership now that AppKit's close callback has returned.
                 [g_discogsSearchWindows removeObjectAtIndex:(NSUInteger)i];
-                [oldController closeForComponentUnload];
             }
         }
 
