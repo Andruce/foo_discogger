@@ -69,6 +69,7 @@ std::vector<ArtistCredit> artist_array(id value) {
         artist.name_variation = string_value(object[@"anv"]);
         artist.join = string_value(object[@"join"]);
         artist.role = string_value(object[@"role"]);
+        artist.tracks = string_value(object[@"tracks"]);
         artist.resource_url = string_value(object[@"resource_url"]);
         if (!artist.id.empty() || !artist.name.empty() || !artist.role.empty()) {
             result.emplace_back(std::move(artist));
@@ -204,6 +205,27 @@ std::string joined_format_names(const std::vector<Format>& formats) {
 
 } // namespace
 
+std::size_t Release::disc_count() const noexcept {
+    std::size_t count = 0;
+    for (const auto& format : formats) {
+        int quantity = 1;
+        if (!format.quantity.empty()) {
+            const char *first = format.quantity.data();
+            const char *last = first + format.quantity.size();
+            int parsedQuantity = 0;
+            auto parsed = std::from_chars(first, last, parsedQuantity);
+            if (parsed.ec == std::errc{} && parsed.ptr == last && parsedQuantity > 0) {
+                quantity = parsedQuantity;
+            }
+        }
+
+        if (format.name == "Box Set" || format.name == "All Media") continue;
+        if (format.name == "File") count += 1;
+        else count += static_cast<std::size_t>(quantity);
+    }
+    return count;
+}
+
 std::size_t Release::track_count() const noexcept {
     std::size_t count = 0;
     const auto countTracks = [&count](const auto& self, const std::vector<Track>& tracks) -> void {
@@ -239,6 +261,18 @@ bool parse_release(NSDictionary *payload, Release& output, std::string& error) {
     release.title = string_value(object[@"title"]);
     release.year = string_value(object[@"year"]);
     release.released = string_value(object[@"released"]);
+    release.release_date = release.released;
+    release.release_month.clear();
+    release.release_day.clear();
+    if (release.year.empty() && release.released.size() >= 4) {
+        release.year = release.released.substr(0, 4);
+    }
+    if (release.released.size() >= 7 && release.released[4] == '-') {
+        release.release_month = release.released.substr(5, 2);
+    }
+    if (release.released.size() >= 10 && release.released[7] == '-') {
+        release.release_day = release.released.substr(8, 2);
+    }
     release.country = string_value(object[@"country"]);
     release.notes = string_value(object[@"notes"]);
     release.data_quality = string_value(object[@"data_quality"]);
@@ -246,6 +280,25 @@ bool parse_release(NSDictionary *payload, Release& output, std::string& error) {
     release.resource_url = string_value(object[@"resource_url"]);
     release.master_id = string_value(object[@"master_id"]);
     release.artists_sort = string_value(object[@"artists_sort"]);
+    release.estimated_weight = string_value(object[@"estimated_weight"]);
+    release.format_quantity = string_value(object[@"format_quantity"]);
+    release.date_added = string_value(object[@"date_added"]);
+    release.date_changed = string_value(object[@"date_changed"]);
+
+    NSDictionary *community = dictionary_value(object[@"community"]);
+    if (community != nil) {
+        release.discogs_status = string_value(community[@"status"]);
+        release.members_have = string_value(community[@"have"]);
+        release.members_want = string_value(community[@"want"]);
+        release.data_quality = string_value(community[@"data_quality"]);
+        NSDictionary *rating = dictionary_value(community[@"rating"]);
+        if (rating != nil) {
+            release.average_rating = string_value(rating[@"average"]);
+            release.rating_votes = string_value(rating[@"count"]);
+        }
+        NSDictionary *submitter = dictionary_value(community[@"submitter"]);
+        if (submitter != nil) release.submitted_by = string_value(submitter[@"username"]);
+    }
 
     release.genres = string_array(object[@"genres"]);
     release.styles = string_array(object[@"styles"]);
@@ -279,6 +332,20 @@ bool parse_release(NSDictionary *payload, Release& output, std::string& error) {
         }
     }
 
+    if (NSArray *series = array_value(object[@"series"])) {
+        release.series.reserve(series.count);
+        for (id value in series) {
+            NSDictionary *seriesObject = dictionary_value(value);
+            if (seriesObject == nil) continue;
+            Series item;
+            item.id = string_value(seriesObject[@"id"]);
+            item.name = string_value(seriesObject[@"name"]);
+            item.resource_url = string_value(seriesObject[@"resource_url"]);
+            item.catalog_number = string_value(seriesObject[@"catno"]);
+            release.series.emplace_back(std::move(item));
+        }
+    }
+
     if (NSArray *formats = array_value(object[@"formats"])) {
         release.formats.reserve(formats.count);
         for (id value in formats) {
@@ -302,7 +369,21 @@ bool parse_release(NSDictionary *payload, Release& output, std::string& error) {
             identifier.type = string_value(identifierObject[@"type"]);
             identifier.value = string_value(identifierObject[@"value"]);
             identifier.description = string_value(identifierObject[@"description"]);
+            if (release.barcode.empty() &&
+                [ns_string(identifier.type) caseInsensitiveCompare:@"Barcode"] == NSOrderedSame) {
+                release.barcode = identifier.value;
+            }
             release.identifiers.emplace_back(std::move(identifier));
+        }
+    }
+
+    if (NSArray *videos = array_value(object[@"videos"])) {
+        release.videos.reserve(videos.count);
+        for (id value in videos) {
+            NSDictionary *videoObject = dictionary_value(value);
+            if (videoObject == nil) continue;
+            std::string uri = string_value(videoObject[@"uri"]);
+            if (!uri.empty()) release.videos.emplace_back(std::move(uri));
         }
     }
 
