@@ -10,7 +10,9 @@ clang++ \
   -Wall -Wextra -pedantic \
   -I "$PROJECT_DIR/src/Core" \
   "$PROJECT_DIR/src/Core/DiscogsTrackNormalizer.cpp" \
+  "$PROJECT_DIR/src/Core/DiscogsTrackMatcher.cpp" \
   "$PROJECT_DIR/Tests/DiscogsTrackNormalizerTests.cpp" \
+  "$PROJECT_DIR/Tests/DiscogsTrackMatcherTests.cpp" \
   -o "$BUILD_DIR/DiscogsTrackNormalizerTests"
 
 "$BUILD_DIR/DiscogsTrackNormalizerTests"
