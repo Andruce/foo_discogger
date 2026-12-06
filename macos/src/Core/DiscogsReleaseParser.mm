@@ -118,6 +118,7 @@ bool parse_track(id value, Track& output, unsigned depth) {
     if (output.type.empty()) output.type = string_value(object[@"type"]);
     output.position = string_value(object[@"position"]);
     output.title = string_value(object[@"title"]);
+    if (output.type.empty() && !output.title.empty()) output.type = "track";
     output.duration = string_value(object[@"duration"]);
     output.duration_seconds = duration_seconds(output.duration);
     output.artists = artist_array(object[@"artists"]);
@@ -323,7 +324,7 @@ bool parse_release(NSDictionary *payload, Release& output, std::string& error) {
 
     if (NSArray *tracklist = array_value(object[@"tracklist"])) {
         release.tracklist.reserve(tracklist.count);
-        for (id value : tracklist) {
+        for (id value in tracklist) {
             Track track;
             if (parse_track(value, track, 0)) {
                 release.tracklist.emplace_back(std::move(track));
