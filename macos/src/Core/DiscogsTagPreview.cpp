@@ -1,0 +1,239 @@
+#include "DiscogsTagPreview.h"
+
+#include <algorithm>
+#include <iomanip>
+#include <set>
+#include <sstream>
+#include <utility>
+
+namespace discogger::model {
+namespace {
+
+struct MappingSpec {
+    const char *name;
+    bool enable_write;
+    bool enable_update;
+};
+
+constexpr MappingSpec kDefaultFields[] = {
+    {"ARTIST", true, false},
+    {"TITLE", true, false},
+    {"ALBUM", true, false},
+    {"DATE", true, false},
+    {"GENRE", true, false},
+    {"ALBUM ARTIST", true, false},
+    {"TRACKNUMBER", true, false},
+    {"TOTALTRACKS", true, false},
+    {"DISCNUMBER", true, false},
+    {"TOTALDISCS", true, false},
+    {"STYLE", true, false},
+    {"DISCOGS_LABEL", true, false},
+    {"DISCOGS_CATALOG", true, false},
+    {"DISCOGS_COUNTRY", true, false},
+    {"DISCOGS_RELEASE_ID", true, false},
+    {"DISCOGS_MASTER_RELEASE_ID", true, false},
+    {"DISCOGS_ARTIST_ID", true, false},
+    {"DISCOGS_LABEL_ID", true, false},
+    {"DISCOGS_RELEASED", true, false},
+    {"DISCOGS_RELEASE_YEAR", true, false},
+    {"DISCOGS_RELEASE_MONTH", true, false},
+    {"DISCOGS_RATING", true, true},
+    {"DISCOGS_VOTES", true, true}
+};
+
+void append_unique(std::vector<std::string>& output, const std::string& value) {
+    if (!value.empty() && std::find(output.begin(), output.end(), value) == output.end()) {
+        output.emplace_back(value);
+    }
+}
+
+std::vector<std::string> artist_names(const std::vector<ArtistCredit>& artists) {
+    std::vector<std::string> values;
+    for (const auto& artist : artists) append_unique(values, artist.name);
+    return values;
+}
+
+std::vector<std::string> artist_ids(const std::vector<ArtistCredit>& artists) {
+    std::vector<std::string> values;
+    for (const auto& artist : artists) append_unique(values, artist.id);
+    return values;
+}
+
+std::vector<std::string> label_names(const Release& release) {
+    std::vector<std::string> values;
+    for (const auto& label : release.labels) append_unique(values, label.name);
+    return values;
+}
+
+std::vector<std::string> label_catalog_numbers(const Release& release) {
+    std::vector<std::string> values;
+    for (const auto& label : release.labels) append_unique(values, label.catalog_number);
+    return values;
+}
+
+std::vector<std::string> label_ids(const Release& release) {
+    std::vector<std::string> values;
+    for (const auto& label : release.labels) append_unique(values, label.id);
+    return values;
+}
+
+std::string number_string(std::size_t value) {
+    return std::to_string(value);
+}
+
+std::string padded_number(std::size_t value) {
+    std::ostringstream output;
+    output << std::setw(2) << std::setfill('0') << value;
+    return output.str();
+}
+
+std::vector<std::string> proposed_values(
+    const MappingSpec& spec,
+    const Release& release,
+    const Disc& disc,
+    const NormalizedTrack& track,
+    const TrackNormalizationResult& normalized) {
+    const std::string field = spec.name;
+
+    if (field == "ARTIST") return artist_names(track.artists);
+    if (field == "TITLE") return track.title.empty()
+        ? std::vector<std::string>{} : std::vector<std::string>{track.title};
+    if (field == "ALBUM") return release.title.empty()
+        ? std::vector<std::string>{} : std::vector<std::string>{release.title};
+    if (field == "DATE" || field == "DISCOGS_RELEASE_YEAR")
+        return release.year.empty() ? std::vector<std::string>{}
+                                    : std::vector<std::string>{release.year};
+    if (field == "GENRE") return release.genres;
+    if (field == "ALBUM ARTIST") return artist_names(release.artists);
+    if (field == "TRACKNUMBER") return {padded_number(track.disc_track_number)};
+    if (field == "TOTALTRACKS") return {number_string(normalized.normalized_track_count)};
+    if (field == "DISCNUMBER") return {number_string(disc.disc_number)};
+    if (field == "TOTALDISCS") return {number_string(normalized.discs.size())};
+    if (field == "STYLE") return release.styles;
+    if (field == "DISCOGS_LABEL") return label_names(release);
+    if (field == "DISCOGS_CATALOG") return label_catalog_numbers(release);
+    if (field == "DISCOGS_COUNTRY") return release.country.empty()
+        ? std::vector<std::string>{} : std::vector<std::string>{release.country};
+    if (field == "DISCOGS_RELEASE_ID") return release.id.empty()
+        ? std::vector<std::string>{} : std::vector<std::string>{release.id};
+    if (field == "DISCOGS_MASTER_RELEASE_ID") return release.master_id.empty()
+        ? std::vector<std::string>{} : std::vector<std::string>{release.master_id};
+    if (field == "DISCOGS_ARTIST_ID") return artist_ids(track.artists);
+    if (field == "DISCOGS_LABEL_ID") return label_ids(release);
+    if (field == "DISCOGS_RELEASED") return release.released.empty()
+        ? std::vector<std::string>{} : std::vector<std::string>{release.released};
+    if (field == "DISCOGS_RELEASE_MONTH") return release.release_month.empty()
+        ? std::vector<std::string>{} : std::vector<std::string>{release.release_month};
+    if (field == "DISCOGS_RATING") return release.average_rating.empty()
+        ? std::vector<std::string>{} : std::vector<std::string>{release.average_rating};
+    if (field == "DISCOGS_VOTES") return release.rating_votes.empty()
+        ? std::vector<std::string>{} : std::vector<std::string>{release.rating_votes};
+
+    return {};
+}
+
+const std::vector<std::string>& existing_values_for(
+    const ExistingTagValues& existing,
+    const std::string& tagName) {
+    static const std::vector<std::string> empty;
+    const auto found = existing.find(tagName);
+    return found != existing.end() ? found->second : empty;
+}
+
+bool values_equal(const std::vector<std::string>& left,
+                  const std::vector<std::string>& right) {
+    return left == right;
+}
+
+} // namespace
+
+bool build_default_tag_preview(
+    const Release& release,
+    const TrackNormalizationResult& normalized,
+    const std::vector<TrackMapping>& mappings,
+    const std::vector<ExistingTagValues>& existing_by_file,
+    std::vector<TagPreviewRow>& output,
+    std::string& error) {
+    output.clear();
+
+    if (mappings.empty() || existing_by_file.empty() || mappings.size() != existing_by_file.size()) {
+        error = "The tag preview requires one confirmed mapping and one metadata snapshot per selected file.";
+        return false;
+    }
+
+    std::vector<bool> mappedFiles(existing_by_file.size(), false);
+    std::set<std::pair<std::size_t, std::size_t>> mappedTracks;
+    std::vector<const TrackMapping *> orderedMappings(existing_by_file.size(), nullptr);
+
+    for (const auto& mapping : mappings) {
+        if (!mapping.enabled || mapping.file_index >= existing_by_file.size() ||
+            mapping.disc_index >= normalized.discs.size() ||
+            mapping.track_index >= normalized.discs[mapping.disc_index].tracks.size()) {
+            error = "The confirmed mapping contains an unassigned or invalid file/track reference.";
+            return false;
+        }
+
+        if (mappedFiles[mapping.file_index]) {
+            error = "The confirmed mapping assigns more than one Discogs track to the same selected file.";
+            return false;
+        }
+        if (!mappedTracks.emplace(mapping.disc_index, mapping.track_index).second) {
+            error = "The confirmed mapping assigns the same Discogs track to more than one selected file.";
+            return false;
+        }
+
+        mappedFiles[mapping.file_index] = true;
+        orderedMappings[mapping.file_index] = &mapping;
+    }
+
+    if (std::find(mappedFiles.begin(), mappedFiles.end(), false) != mappedFiles.end()) {
+        error = "Every selected file must have a unique Discogs track assignment before tag preview.";
+        return false;
+    }
+
+    std::vector<TagPreviewRow> rows;
+    for (std::size_t fileIndex = 0; fileIndex < orderedMappings.size(); ++fileIndex) {
+        const auto& mapping = *orderedMappings[fileIndex];
+        const auto& disc = normalized.discs[mapping.disc_index];
+        const auto& track = disc.tracks[mapping.track_index];
+        const auto& existing = existing_by_file[fileIndex];
+
+        for (const auto& spec : kDefaultFields) {
+            if (!spec.enable_write && !spec.enable_update) continue;
+
+            auto proposed = proposed_values(spec, release, disc, track, normalized);
+            const auto& oldValues = existing_values_for(existing, spec.name);
+            if (proposed.empty() && oldValues.empty()) continue;
+
+            TagPreviewRow row;
+            row.file_index = fileIndex;
+            row.tag_name = spec.name;
+            row.existing_values = oldValues;
+            row.proposed_values = std::move(proposed);
+
+            if (row.proposed_values.empty()) {
+                // The legacy writer does not clear existing fields just because a
+                // formatting expression returned an empty value.
+                row.action = TagPreviewAction::keep_existing;
+            } else if (row.existing_values.empty()) {
+                row.action = spec.enable_write
+                    ? TagPreviewAction::add
+                    : TagPreviewAction::keep_existing;
+            } else if (values_equal(row.existing_values, row.proposed_values)) {
+                row.action = TagPreviewAction::unchanged;
+            } else if (spec.enable_update) {
+                row.action = TagPreviewAction::update;
+            } else {
+                row.action = TagPreviewAction::keep_existing;
+            }
+
+            rows.emplace_back(std::move(row));
+        }
+    }
+
+    output = std::move(rows);
+    error.clear();
+    return true;
+}
+
+} // namespace discogger::model
