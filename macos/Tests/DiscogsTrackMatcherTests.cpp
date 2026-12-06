@@ -10,10 +10,12 @@ using namespace discogger::model;
 
 static NormalizedTrack make_normalized_track(std::size_t globalNumber,
                                              std::size_t localNumber,
-                                             int duration) {
+                                             int duration,
+                                             std::size_t discNumber = 1) {
     NormalizedTrack track;
     track.track_number = globalNumber;
     track.disc_track_number = localNumber;
+    track.disc_number = discNumber;
     track.duration_seconds = duration;
     return track;
 }
@@ -26,8 +28,8 @@ static TrackNormalizationResult two_disc_release() {
     first.tracks.push_back(make_normalized_track(2, 2, 220));
     Disc second;
     second.disc_number = 2;
-    second.tracks.push_back(make_normalized_track(3, 1, 300));
-    second.tracks.push_back(make_normalized_track(4, 2, 360));
+    second.tracks.push_back(make_normalized_track(3, 1, 300, 2));
+    second.tracks.push_back(make_normalized_track(4, 2, 360, 2));
     release.discs.push_back(std::move(first));
     release.discs.push_back(std::move(second));
     release.normalized_track_count = 4;
