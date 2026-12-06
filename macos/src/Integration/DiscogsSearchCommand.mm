@@ -276,6 +276,7 @@ static NSMutableArray<DiscogsSearchWindowController *> *g_discogsSearchWindows =
 @interface DiscogsSearchWindowController : NSObject <NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate>
 - (instancetype)initWithSelectionHandler:(void (^)(NSString *releaseID))selectionHandler;
 - (void)showWindow;
+- (void)closeForComponentUnload;
 @end
 
 @implementation DiscogsSearchWindowController {
@@ -322,24 +323,29 @@ static NSMutableArray<DiscogsSearchWindowController *> *g_discogsSearchWindows =
 
     NSTextField *artistLabel = [NSTextField labelWithString:@"Artist"];
     artistLabel.frame = NSMakeRect(20, 560, 55, 22);
+    artistLabel.autoresizingMask = NSViewMinYMargin;
     [content addSubview:artistLabel];
 
     _artistField = [[NSTextField alloc] initWithFrame:NSMakeRect(72, 556, 260, 26)];
     _artistField.placeholderString = @"Artist name";
+    _artistField.autoresizingMask = NSViewMinYMargin;
     [content addSubview:_artistField];
 
     NSTextField *titleLabel = [NSTextField labelWithString:@"Release title"];
     titleLabel.frame = NSMakeRect(350, 560, 90, 22);
+    titleLabel.autoresizingMask = NSViewMinYMargin;
     [content addSubview:titleLabel];
 
     _releaseTitleField = [[NSTextField alloc] initWithFrame:NSMakeRect(442, 556, 370, 26)];
     _releaseTitleField.placeholderString = @"Album or single title";
+    _releaseTitleField.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
     [content addSubview:_releaseTitleField];
 
     _searchButton = [NSButton buttonWithTitle:@"Search"
                                         target:self
                                         action:@selector(searchButtonPressed:)];
     _searchButton.frame = NSMakeRect(832, 553, 145, 32);
+    _searchButton.autoresizingMask = NSViewMinXMargin | NSViewMinYMargin;
     [content addSubview:_searchButton];
 
     NSScrollView *scrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(20, 82, 960, 455)];
@@ -347,10 +353,14 @@ static NSMutableArray<DiscogsSearchWindowController *> *g_discogsSearchWindows =
     scrollView.hasHorizontalScroller = NO;
     scrollView.autohidesScrollers = YES;
     scrollView.borderType = NSBezelBorder;
+    scrollView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    scrollView.autoresizesSubviews = YES;
 
     _tableView = [[NSTableView alloc] initWithFrame:scrollView.bounds];
     _tableView.usesAlternatingRowBackgroundColors = YES;
     _tableView.rowHeight = 25.0;
+    _tableView.autoresizingMask = NSViewWidthSizable;
+    _tableView.columnAutoresizingStyle = NSTableViewLastColumnOnlyAutoresizingStyle;
     _tableView.allowsEmptySelection = YES;
     _tableView.allowsMultipleSelection = NO;
     _tableView.dataSource = self;
@@ -376,24 +386,28 @@ static NSMutableArray<DiscogsSearchWindowController *> *g_discogsSearchWindows =
 
     _statusLabel = [NSTextField labelWithString:@"Enter an artist, release title, or both, then search."];
     _statusLabel.frame = NSMakeRect(20, 39, 520, 24);
+    _statusLabel.autoresizingMask = NSViewMaxYMargin;
     [content addSubview:_statusLabel];
 
     _previousButton = [NSButton buttonWithTitle:@"Previous"
                                           target:self
                                           action:@selector(previousPagePressed:)];
     _previousButton.frame = NSMakeRect(580, 34, 90, 32);
+    _previousButton.autoresizingMask = NSViewMinXMargin | NSViewMaxYMargin;
     _previousButton.enabled = NO;
     [content addSubview:_previousButton];
 
     _pageLabel = [NSTextField labelWithString:@"Page —"];
     _pageLabel.alignment = NSTextAlignmentCenter;
     _pageLabel.frame = NSMakeRect(675, 39, 105, 22);
+    _pageLabel.autoresizingMask = NSViewMinXMargin | NSViewMaxYMargin;
     [content addSubview:_pageLabel];
 
     _nextButton = [NSButton buttonWithTitle:@"Next"
                                       target:self
                                       action:@selector(nextPagePressed:)];
     _nextButton.frame = NSMakeRect(785, 34, 75, 32);
+    _nextButton.autoresizingMask = NSViewMinXMargin | NSViewMaxYMargin;
     _nextButton.enabled = NO;
     [content addSubview:_nextButton];
 
@@ -401,6 +415,7 @@ static NSMutableArray<DiscogsSearchWindowController *> *g_discogsSearchWindows =
                                        target:self
                                        action:@selector(fetchSelectedPressed:)];
     _fetchButton.frame = NSMakeRect(870, 34, 110, 32);
+    _fetchButton.autoresizingMask = NSViewMinXMargin | NSViewMaxYMargin;
     _fetchButton.enabled = NO;
     [content addSubview:_fetchButton];
 
@@ -564,16 +579,66 @@ static NSMutableArray<DiscogsSearchWindowController *> *g_discogsSearchWindows =
         return;
     }
 
-    void (^handler)(NSString *) = _selectionHandler;
+    __attribute__((objc_precise_lifetime))
+    DiscogsSearchWindowController *keepAlive = self;
+    void (^handler)(NSString *) = [_selectionHandler copy];
     [_window close];
     if (handler != nil) handler(releaseID);
+    (void)keepAlive;
+}
+
+- (void)closeForComponentUnload {
+    // Detach delegates before closing so AppKit cannot call back into a component
+    // that foobar2000 is in the process of unloading.
+    _window.delegate = nil;
+    _tableView.delegate = nil;
+    _tableView.dataSource = nil;
+    [_window orderOut:nil];
+    [_window close];
+    _window = nil;
 }
 
 - (void)windowWillClose:(NSNotification *)notification {
-    [g_discogsSearchWindows removeObject:self];
+    // The registry may be this controller's only owner. Keep it alive through
+    // the entire delegate callback while removing it from that registry.
+    __attribute__((objc_precise_lifetime))
+    DiscogsSearchWindowController *keepAlive = self;
+
+    _window.delegate = nil;
+    _tableView.delegate = nil;
+    _tableView.dataSource = nil;
+    [g_discogsSearchWindows removeObjectIdenticalTo:self];
+    (void)keepAlive;
 }
 
 @end
+
+static BOOL g_discogsSearchShuttingDown = NO;
+
+static void CloseSearchWindowsOnMainThread(void) {
+    g_discogsSearchShuttingDown = YES;
+
+    // Keep a snapshot alive while delegates are detached and windows close.
+    NSArray<DiscogsSearchWindowController *> *controllers = [g_discogsSearchWindows copy];
+    [g_discogsSearchWindows removeAllObjects];
+
+    for (DiscogsSearchWindowController *controller in controllers) {
+        [controller closeForComponentUnload];
+    }
+
+    g_discogsSearchWindows = nil;
+}
+
+// Called from the foobar2000 initquit service before this component is unloaded.
+void DiscoggerCloseSearchWindows(void) {
+    if ([NSThread isMainThread]) {
+        CloseSearchWindowsOnMainThread();
+    } else {
+        dispatch_sync(dispatch_get_main_queue(), ^{
+            CloseSearchWindowsOnMainThread();
+        });
+    }
+}
 
 static NSString *SelectedReleaseWebURL(NSDictionary *release) {
     NSString *uri = SearchString(release[@"uri"], @"");
@@ -712,8 +777,10 @@ public:
     void context_command(unsigned p_index, metadb_handle_list_cref, const GUID&) override {
         if (p_index != 0) return;
 
+        if (g_discogsSearchShuttingDown) return;
+
         if (g_discogsSearchWindows == nil) {
-            g_discogsSearchWindows = [NSMutableArray array];
+            g_discogsSearchWindows = [[NSMutableArray alloc] init];
         }
 
         DiscogsSearchWindowController *controller =
