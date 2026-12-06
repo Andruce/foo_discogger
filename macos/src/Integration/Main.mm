@@ -1,5 +1,6 @@
 #include "fb2k_sdk.h"
 #import "../Core/DiscogsAPIClient.h"
+#import "../Core/DiscogsReleaseParser.h"
 
 #include <string>
 
@@ -39,90 +40,6 @@ static NSString *StringOrFallback(id value, NSString *fallback) {
     }
     return fallback;
 }
-
-static NSString *ReleaseWebURL(NSDictionary *release) {
-    NSString *uri = StringOrFallback(release[@"uri"], @"");
-    if ([uri hasPrefix:@"https://"] || [uri hasPrefix:@"http://"]) {
-        return uri;
-    }
-    if ([uri hasPrefix:@"/"]) {
-        return [@"https://www.discogs.com" stringByAppendingString:uri];
-    }
-
-    NSString *releaseID = StringOrFallback(release[@"id"], @"");
-    if (releaseID.length == 0) return @"";
-    return [NSString stringWithFormat:@"https://www.discogs.com/release/%@", releaseID];
-}
-
-static NSString *ReleaseSummary(NSDictionary *release) {
-    NSString *title = StringOrFallback(release[@"title"], @"(untitled release)");
-
-    NSMutableArray<NSString *> *artistNames = [NSMutableArray array];
-    id artists = release[@"artists"];
-    if ([artists isKindOfClass:[NSArray class]]) {
-        for (id artist in (NSArray *)artists) {
-            if ([artist isKindOfClass:[NSDictionary class]]) {
-                NSString *name = StringOrFallback(artist[@"name"], @"");
-                if (name.length != 0) [artistNames addObject:name];
-            }
-        }
-    }
-
-    NSString *artistText = artistNames.count
-        ? [artistNames componentsJoinedByString:@", "]
-        : @"Unknown artist";
-    NSString *year = StringOrFallback(release[@"year"], @"Unknown");
-    NSString *country = StringOrFallback(release[@"country"], @"Unknown");
-
-    NSMutableArray<NSString *> *formatNames = [NSMutableArray array];
-    id formats = release[@"formats"];
-    if ([formats isKindOfClass:[NSArray class]]) {
-        for (id format in (NSArray *)formats) {
-            if ([format isKindOfClass:[NSDictionary class]]) {
-                NSString *name = StringOrFallback(format[@"name"], @"");
-                if (name.length != 0) [formatNames addObject:name];
-            }
-        }
-    }
-    NSString *formatText = formatNames.count
-        ? [formatNames componentsJoinedByString:@", "]
-        : @"Unknown";
-
-    NSMutableArray<NSString *> *trackLines = [NSMutableArray array];
-    id tracklist = release[@"tracklist"];
-    if ([tracklist isKindOfClass:[NSArray class]]) {
-        for (id track in (NSArray *)tracklist) {
-            if (![track isKindOfClass:[NSDictionary class]]) continue;
-            NSString *trackTitle = StringOrFallback(track[@"title"], @"");
-            if (trackTitle.length == 0) continue;
-
-            NSString *position = StringOrFallback(track[@"position"], @"");
-            NSString *duration = StringOrFallback(track[@"duration"], @"");
-            NSString *line = position.length
-                ? [NSString stringWithFormat:@"%@. %@", position, trackTitle]
-                : trackTitle;
-            if (duration.length != 0) line = [line stringByAppendingFormat:@" (%@)", duration];
-
-            if (trackLines.count < 8) {
-                [trackLines addObject:line];
-            }
-        }
-    }
-
-    NSUInteger trackCount = [tracklist isKindOfClass:[NSArray class]] ? [(NSArray *)tracklist count] : 0;
-    NSString *tracksText = trackLines.count
-        ? [trackLines componentsJoinedByString:@"\n"]
-        : @"No tracklist was supplied.";
-
-    NSString *url = ReleaseWebURL(release);
-    return [NSString stringWithFormat:
-        @"%@\n\nArtist: %@\nYear: %@\nCountry: %@\nFormat: %@\nTracks: %lu\n\n%@%@\n\nData provided by Discogs: %@",
-        title, artistText, year, country, formatText, (unsigned long)trackCount,
-        tracksText,
-        trackCount > trackLines.count ? @"\n(Additional tracks omitted from this preview.)" : @"",
-        url.length ? url : @"Discogs release page unavailable"];
-}
-
 
 static const GUID discogger_connect_command_id =
     { 0x1e8a2f0b, 0x7f4a, 0x4c19, { 0xb2, 0x8f, 0x64, 0x3c, 0x90, 0x11, 0x8a, 0x52 } };
@@ -309,6 +226,18 @@ public:
                     return;
                 }
 
+                discogger::model::Release parsedRelease;
+                std::string parseError;
+                if (!discogger::model::parse_release(release, parsedRelease, parseError)) {
+                    NSAlert *parseAlert = [[NSAlert alloc] init];
+                    parseAlert.alertStyle = NSAlertStyleWarning;
+                    parseAlert.messageText = @"Could not parse Discogs release";
+                    parseAlert.informativeText = [NSString stringWithUTF8String:parseError.c_str()] ?: @"Invalid release response.";
+                    [parseAlert addButtonWithTitle:@"OK"];
+                    [parseAlert runModal];
+                    return;
+                }
+
                 NSString *remaining = @"not supplied";
                 NSString *limit = @"not supplied";
                 for (id key in response.allHeaderFields) {
@@ -322,12 +251,12 @@ public:
                 NSAlert *resultAlert = [[NSAlert alloc] init];
                 resultAlert.messageText = @"Discogs release retrieved";
                 resultAlert.informativeText = [NSString stringWithFormat:@"%@\n\nAPI rate limit: %@ requests; remaining: %@",
-                                               ReleaseSummary(release), limit, remaining];
+                                               discogger::model::release_summary(parsedRelease, 8), limit, remaining];
                 [resultAlert addButtonWithTitle:@"Open on Discogs"];
                 [resultAlert addButtonWithTitle:@"Close"];
 
                 if ([resultAlert runModal] == NSAlertFirstButtonReturn) {
-                    NSString *webURL = ReleaseWebURL(release);
+                    NSString *webURL = discogger::model::release_web_url(parsedRelease);
                     NSURL *url = webURL.length ? [NSURL URLWithString:webURL] : nil;
                     if (url != nil) [[NSWorkspace sharedWorkspace] openURL:url];
                 }
