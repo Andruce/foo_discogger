@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SDK_VERSION="`{FB2K_SDK_VERSION:-2026-12-03}"
-SDK_ROOT="`{FB2K_SDK_ROOT:?FB2K_SDK_ROOT must be set by build.sh}"
+SDK_VERSION="${FB2K_SDK_VERSION:-2026-12-03}"
+SDK_ROOT="${FB2K_SDK_ROOT:?FB2K_SDK_ROOT must be set by build.sh}"
 
 mkdir -p "$SDK_ROOT"
 SDK_ROOT="$(cd "$SDK_ROOT" && pwd)"
@@ -13,19 +13,24 @@ if [[ ! -f "$SDK_ROOT/pfc/pfc.xcodeproj/project.pbxproj" ]]; then
         exit 1
     }
 
+    command -v curl >/dev/null 2>&1 || {
+        echo "curl is required to download the official foobar2000 SDK." >&2
+        exit 1
+    }
+
     TEMP_DIR="$(mktemp -d)"
     trap 'rm -rf "$TEMP_DIR"' EXIT
-    SDK_ARCHIVE="$TEMP_DIR/SDK-`{SDK_VERSION}.7z"
+    SDK_ARCHIVE="$TEMP_DIR/SDK-${SDK_VERSION}.7z"
     EXTRACT_DIR="$TEMP_DIR/extracted"
     mkdir -p "$EXTRACT_DIR"
 
-    echo "Downloading official foobar2000 SDK `{SDK_VERSION}..."
+    echo "Downloading official foobar2000 SDK ${SDK_VERSION}..."
     curl --fail --location --retry 3 \
-        "https://www.foobar2000.org/downloads/SDK-`{SDK_VERSION}.7z" \
+        "https://www.foobar2000.org/downloads/SDK-${SDK_VERSION}.7z" \
         --output "$SDK_ARCHIVE"
 
     echo "Extracting SDK..."
-    7zz x "$SDK_ARCHIVE" "-o`{EXTRACT_DIR}" -y >/dev/null
+    7zz x "$SDK_ARCHIVE" "-o${EXTRACT_DIR}" -y >/dev/null
 
     PFC_PROJECT_FILE="$(find "$EXTRACT_DIR" -type f -path '*/pfc/pfc.xcodeproj/project.pbxproj' -print -quit)"
     if [[ -z "$PFC_PROJECT_FILE" ]]; then
@@ -33,7 +38,7 @@ if [[ ! -f "$SDK_ROOT/pfc/pfc.xcodeproj/project.pbxproj" ]]; then
         exit 1
     fi
 
-    SDK_SOURCE="`{PFC_PROJECT_FILE%/pfc/pfc.xcodeproj/project.pbxproj}"
+    SDK_SOURCE="${PFC_PROJECT_FILE%/pfc/pfc.xcodeproj/project.pbxproj}"
     rm -rf "$SDK_ROOT"
     mkdir -p "$SDK_ROOT"
     ditto "$SDK_SOURCE" "$SDK_ROOT"
@@ -55,7 +60,7 @@ SDK_LIBRARIES=(
     "$SDK_ROOT/foobar2000/foobar2000_component_client/build/Release/libfoobar2000_component_client.a"
 )
 
-for project in "`{SDK_PROJECTS[@]}"; do
+for project in "${SDK_PROJECTS[@]}"; do
     [[ -d "$project" ]] || {
         echo "Required SDK Xcode project is missing: $project" >&2
         exit 1
@@ -63,7 +68,7 @@ for project in "`{SDK_PROJECTS[@]}"; do
 done
 
 NEED_SDK_BUILD=0
-for library in "`{SDK_LIBRARIES[@]}"; do
+for library in "${SDK_LIBRARIES[@]}"; do
     [[ -f "$library" ]] || NEED_SDK_BUILD=1
 done
 
@@ -79,15 +84,15 @@ if [[ "$NEED_SDK_BUILD" -eq 1 ]]; then
     )
 
     # Build dependencies in order: PFC, SDK, shared, helpers, component client.
-    for project in "`{SDK_PROJECTS[@]}"; do
+    for project in "${SDK_PROJECTS[@]}"; do
         echo "==> $(basename "$project")"
-        xcodebuild -project "$project" "`{BUILD_SETTINGS[@]}"
+        xcodebuild -project "$project" "${BUILD_SETTINGS[@]}"
     done
 else
     echo "Found all prebuilt foobar2000 SDK static libraries; skipping SDK rebuild."
 fi
 
-for library in "`{SDK_LIBRARIES[@]}"; do
+for library in "${SDK_LIBRARIES[@]}"; do
     [[ -f "$library" ]] || {
         echo "SDK build did not produce the expected library: $library" >&2
         exit 1
