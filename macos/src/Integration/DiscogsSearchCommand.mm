@@ -319,6 +319,12 @@ static NSMutableArray<DiscogsSearchWindowController *> *g_discogsSearchWindows =
                                                      NSWindowStyleMaskResizable)
                                             backing:NSBackingStoreBuffered
                                               defer:NO];
+
+    // NSWindow defaults to releasedWhenClosed = YES. Under ARC this can
+    // over-release a window that is also retained by this controller's
+    // strong _window ivar. Keep ownership with the controller instead.
+    _window.releasedWhenClosed = NO;
+
     _window.title = @"Search Discogs Database";
     _window.minSize = NSMakeSize(820, 480);
     _window.delegate = self;
