@@ -3,7 +3,6 @@
 #import "../Core/DiscogsAPIClient.h"
 #import <Security/Security.h>
 
-namespace {
 
 // This is the same context-menu group GUID used by Main.mm.
 static const GUID discogger_tools_group_id =
@@ -730,4 +729,3 @@ public:
 
 static service_factory_single_t<discogger_database_search_command> g_discogger_database_search_command;
 
-} // namespace
