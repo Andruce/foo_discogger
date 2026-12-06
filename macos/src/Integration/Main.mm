@@ -135,7 +135,8 @@ public:
     }
 
     GUID get_item_guid(unsigned p_index) override {
-        return p_index == 0 ? discogger_release_lookup_command_id : GUID_NULL;
+        static const GUID null_guid = {};
+        return p_index == 0 ? discogger_release_lookup_command_id : null_guid;
     }
 
     bool get_item_description(unsigned p_index, pfc::string_base& p_out) override {
