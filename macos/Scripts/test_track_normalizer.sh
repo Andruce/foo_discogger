@@ -22,5 +22,14 @@ clang++ \
   "$PROJECT_DIR/Tests/DiscogsTrackMatcherTests.cpp" \
   -o "$BUILD_DIR/DiscogsTrackMatcherTests"
 
+clang++ \
+  -std=c++20 \
+  -Wall -Wextra -pedantic \
+  -I "$PROJECT_DIR/src/Core" \
+  "$PROJECT_DIR/src/Core/DiscogsTagPreview.cpp" \
+  "$PROJECT_DIR/Tests/DiscogsTagPreviewTests.cpp" \
+  -o "$BUILD_DIR/DiscogsTagPreviewTests"
+
 "$BUILD_DIR/DiscogsTrackNormalizerTests"
 "$BUILD_DIR/DiscogsTrackMatcherTests"
+"$BUILD_DIR/DiscogsTagPreviewTests"
