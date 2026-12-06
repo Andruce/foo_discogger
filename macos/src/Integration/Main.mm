@@ -120,6 +120,119 @@ static NSString *ReleaseSummary(NSDictionary *release) {
         url.length ? url : @"Discogs release page unavailable"];
 }
 
+
+static const GUID discogger_connect_command_id =
+    { 0x1e8a2f0b, 0x7f4a, 0x4c19, { 0xb2, 0x8f, 0x64, 0x3c, 0x90, 0x11, 0x8a, 0x52 } };
+
+static void ShowDiscoggerError(NSString *title, NSError *error) {
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.alertStyle = NSAlertStyleWarning;
+    alert.messageText = title;
+    alert.informativeText = error.localizedDescription ?: @"An unexpected error occurred.";
+    [alert addButtonWithTitle:@"OK"];
+    [alert runModal];
+}
+
+class discogger_connect_command : public contextmenu_item_simple {
+public:
+    GUID get_parent() override { return discogger_tools_group_id; }
+    unsigned get_num_items() override { return 1; }
+
+    void get_item_name(unsigned p_index, pfc::string_base& p_out) override {
+        if (p_index == 0) p_out = "Connect Discogs account...";
+    }
+
+    GUID get_item_guid(unsigned p_index) override {
+        static const GUID null_guid = {};
+        return p_index == 0 ? discogger_connect_command_id : null_guid;
+    }
+
+    bool get_item_description(unsigned p_index, pfc::string_base& p_out) override {
+        if (p_index != 0) return false;
+        p_out = "Authorize Discogger with your Discogs account using OAuth 1.0a.";
+        return true;
+    }
+
+    void context_command(unsigned p_index, metadb_handle_list_cref, const GUID&) override {
+        if (p_index != 0) return;
+
+        NSAlert *credentialsAlert = [[NSAlert alloc] init];
+        credentialsAlert.messageText = @"Connect your Discogs account";
+        credentialsAlert.informativeText =
+            @"Create an application in Discogs Settings → Developers, then enter its Consumer Key and Consumer Secret. These values and your OAuth tokens are stored in your macOS Keychain.";
+        [credentialsAlert addButtonWithTitle:@"Authorize"];
+        [credentialsAlert addButtonWithTitle:@"Cancel"];
+
+        NSView *fields = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 340, 62)];
+        NSTextField *consumerKeyField = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 36, 340, 24)];
+        consumerKeyField.placeholderString = @"Discogs Consumer Key";
+        NSSecureTextField *consumerSecretField = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, 4, 340, 24)];
+        consumerSecretField.placeholderString = @"Discogs Consumer Secret";
+        [fields addSubview:consumerKeyField];
+        [fields addSubview:consumerSecretField];
+        credentialsAlert.accessoryView = fields;
+
+        if ([credentialsAlert runModal] != NSAlertFirstButtonReturn) return;
+
+        NSString *consumerKey = [consumerKeyField.stringValue copy];
+        NSString *consumerSecret = [consumerSecretField.stringValue copy];
+        [DiscogsAPIClient beginAuthorizationWithConsumerKey:consumerKey
+                                             consumerSecret:consumerSecret
+                                                 completion:^(NSString *authorizationURL, NSError *error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (error != nil) {
+                    ShowDiscoggerError(@"Could not start Discogs authorization", error);
+                    return;
+                }
+
+                NSURL *authorizeURL = authorizationURL.length ? [NSURL URLWithString:authorizationURL] : nil;
+                if (authorizeURL == nil || ![[NSWorkspace sharedWorkspace] openURL:authorizeURL]) {
+                    ShowDiscoggerError(@"Could not open Discogs authorization",
+                        [NSError errorWithDomain:@"com.andruce.foo-discogger"
+                                             code:1
+                                         userInfo:@{NSLocalizedDescriptionKey:
+                                             @"Could not open the Discogs authorization URL. Check your default browser and try again."}]);
+                    return;
+                }
+
+                NSAlert *verifierAlert = [[NSAlert alloc] init];
+                verifierAlert.messageText = @"Approve Discogger on Discogs";
+                verifierAlert.informativeText =
+                    @"Sign in to Discogs in your browser and approve the application. Copy the OAuth verifier (PIN) shown after approval and paste it below.";
+                [verifierAlert addButtonWithTitle:@"Complete authorization"];
+                [verifierAlert addButtonWithTitle:@"Cancel"];
+
+                NSTextField *verifierField = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 300, 24)];
+                verifierField.placeholderString = @"OAuth verifier";
+                verifierAlert.accessoryView = verifierField;
+                if ([verifierAlert runModal] != NSAlertFirstButtonReturn) return;
+
+                NSString *verifier = [verifierField.stringValue copy];
+                [DiscogsAPIClient completeAuthorizationWithVerifier:verifier
+                                                          completion:^(NSDictionary *identity, NSError *finishError) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        if (finishError != nil) {
+                            ShowDiscoggerError(@"Discogs authorization failed", finishError);
+                            return;
+                        }
+
+                        NSString *username = StringOrFallback(identity[@"username"], @"Discogs user");
+                        NSAlert *successAlert = [[NSAlert alloc] init];
+                        successAlert.messageText = @"Discogs account connected";
+                        successAlert.informativeText = [NSString stringWithFormat:
+                            @"OAuth 1.0a authorization succeeded for %@. Credentials are stored in your macOS Keychain.",
+                            username];
+                        [successAlert addButtonWithTitle:@"OK"];
+                        [successAlert runModal];
+                    });
+                }];
+            });
+        }];
+    }
+};
+
+static service_factory_single_t<discogger_connect_command> g_discogger_connect_command;
+
 class discogger_release_lookup_command : public contextmenu_item_simple {
 public:
     GUID get_parent() override {
@@ -141,7 +254,7 @@ public:
 
     bool get_item_description(unsigned p_index, pfc::string_base& p_out) override {
         if (p_index != 0) return false;
-        p_out = "Fetch release metadata from the Discogs database API.";
+        p_out = "Fetch OAuth-authenticated release metadata from the Discogs database API.";
         return true;
     }
 
@@ -150,7 +263,7 @@ public:
 
         NSAlert *prompt = [[NSAlert alloc] init];
         prompt.messageText = @"Look up a Discogs release";
-        prompt.informativeText = @"Enter a numeric Discogs release ID. This test fetches public release metadata; OAuth-backed database search will be added next.";
+        prompt.informativeText = @"Enter a numeric Discogs release ID. Connect your Discogs account first using Tagging → Discogger → Connect Discogs account...";
         [prompt addButtonWithTitle:@"Fetch release"];
         [prompt addButtonWithTitle:@"Cancel"];
 
@@ -226,7 +339,7 @@ class discogger_mac_initquit : public initquit {
 public:
     void on_init() override {
         console::info("Discogger macOS component initialized.");
-        console::info("Discogger API test command is available under Tagging > Discogger.");
+        console::info("Connect Discogs account and release lookup commands are available under Tagging > Discogger.");
     }
 
     void on_quit() override {

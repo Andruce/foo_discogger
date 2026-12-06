@@ -4,20 +4,34 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Completion receives the Discogs release JSON, the HTTP response (including
-/// Discogs rate-limit headers), and an error when the request did not succeed.
 typedef void (^DiscogsReleaseLookupCompletion)(
     NSDictionary * _Nullable release,
     NSHTTPURLResponse * _Nullable response,
     NSError * _Nullable error
 );
 
-/// Small native transport for read-only Discogs database metadata.
-///
-/// This client deliberately has no persistent cache: Discogs' API terms limit
-/// how long API content may be cached or displayed. OAuth/search support will
-/// be added in a subsequent stage.
+typedef void (^DiscogsAuthorizationStartCompletion)(
+    NSString * _Nullable authorizationURL,
+    NSError * _Nullable error
+);
+
+typedef void (^DiscogsAuthorizationFinishCompletion)(
+    NSDictionary * _Nullable identity,
+    NSError * _Nullable error
+);
+
+/// Native Discogs API client. OAuth 1.0a credentials are stored in macOS
+/// Keychain; access tokens are never written to component preferences or logs.
 @interface DiscogsAPIClient : NSObject
+
++ (BOOL)hasStoredAuthorization;
+
++ (void)beginAuthorizationWithConsumerKey:(NSString *)consumerKey
+                            consumerSecret:(NSString *)consumerSecret
+                                completion:(DiscogsAuthorizationStartCompletion)completion;
+
++ (void)completeAuthorizationWithVerifier:(NSString *)verifier
+                               completion:(DiscogsAuthorizationFinishCompletion)completion;
 
 + (void)fetchReleaseWithID:(NSString *)releaseID
                 completion:(DiscogsReleaseLookupCompletion)completion;
