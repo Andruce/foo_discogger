@@ -10,6 +10,8 @@ A separate native track normalizer now converts those entries into discs and pla
 
 The selected-file matching flow now opens a native AppKit editor after release normalization. It displays each selected file's title/artist, DISCNUMBER/TRACKNUMBER values, and duration next to a selector for normalized Discogs tracks. Users can override or clear assignments and restore the initial suggestion. The editor rejects duplicate targets and requires every selected file to have a unique assignment before confirmation. Confirmation is deliberately review-only at this stage: the mapping is shown to the user but is not persisted or applied to file metadata.
 
+After a mapping is confirmed, a second AppKit window displays a read-only tag preview for the supported common fields from Discogger's built-in default mapping. It compares the selected files' current metadata values with proposed values generated from the release and mapped tracks, and shows the default action for each field. The initial supported set includes artist/title/album/date/genre, album artist, track/disc numbers, styles, label/catalog/country, Discogs IDs, release date/year/month, and rating/votes. It preserves the original distinction between add-only mappings and update-enabled rating/vote fields. Multi-value metadata is retained as arrays, and joined artist names respect Discogs join phrases. Custom Title Formatting expressions, user-configurable mapping preferences, mapping persistence, and metadata writes are not implemented by this preview.
+
 ### Implemented in the first functional slice
 
 - Native Foundation HTTPS client for `GET /releases/{id}`.
@@ -67,14 +69,15 @@ These files currently include `stdafx.h` or use foobar2000 SDK interfaces. Each 
 - [x] Implement a platform-independent matching engine for duration matching, DISCNUMBER/TRACKNUMBER matching, strategy conflicts, and sequential-assumption fallback.
 - [x] Connect selected foobar2000 file metadata and durations to the matching engine and preview proposed mappings with diagnostics.
 - [x] Add an AppKit editor for editable per-file manual mappings, duplicate-target prevention, and reset-to-suggestion. Accepted mappings are currently review-only and are not yet persisted.
-- [ ] Port tag mapping and multivalue formatting.
+- [x] Add a read-only preview for supported common built-in tag fields, including existing/proposed multivalue data and the default add/update/keep/unchanged policy.
+- [ ] Port the full tag-mapping editor, custom Title Formatting execution, preferences, and complete multivalue formatting.
 - [ ] Add foobar2000 metadata write/update integration.
 
 ### Phase D — macOS integration and AppKit interface
 1. Preferences and OAuth setup / Keychain storage.
 2. Find Artist / Find Release.
 3. Track matching (native assignment editor implemented; runtime verification pending).
-4. Tag mapping and preview.
+4. Tag mapping and preview (read-only common-field preview implemented; custom mapping editor and full Title Formatting support remain).
 5. Artwork selection, download and writing.
 6. Context menus, history, help and import/export.
 
@@ -83,7 +86,7 @@ These files currently include `stdafx.h` or use foobar2000 SDK interfaces. Each 
 - Test model parsing and track normalization against representative Discogs releases, including headings, indexes, subtracks, multi-disc releases, extra artist credits, Roman/alphabetic positions, and missing/irregular durations.
 - Test duration matching, DISCNUMBER/TRACKNUMBER matching, duplicate detection, strategy conflicts, and sequential fallback.
 - Test selected-file metadata capture and the editable AppKit mapping editor in native foobar2000, including duplicate prevention, reset, cancellation, and component unload.
-- Test exact release selection, user-corrected matching and multivalue tags.
+- Test exact release selection, user-corrected matching, artist join phrases, multivalue tag previews, add-only versus update-enabled actions, and canonical title corrections.
 - Test write/update modes on copied test audio files.
 - Test artwork downloads and supported artwork types.
 - Test cancellation, unload/reload, persistence and error handling.
