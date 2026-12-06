@@ -31,7 +31,7 @@ jobs:
       - name: Build component
         run: ./macos/Scripts/build.sh
       - name: Test track normalization
-        run: ./macos/Scripts/test_track_normalizer.sh
+        run: bash ./macos/Scripts/test_track_normalizer.sh
       - name: Upload component bundle
         uses: actions/upload-artifact@v4
         with:
