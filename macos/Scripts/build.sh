@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "`{BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-SDK_VERSION="`{FB2K_SDK_VERSION:-2026-12-03}"
+SDK_VERSION="${FB2K_SDK_VERSION:-2026-12-03}"
 
-if [[ -z "`{FB2K_SDK_ROOT:-}" ]]; then
-    FB2K_SDK_ROOT="$PROJECT_DIR/.sdk/SDK-`{SDK_VERSION}"
+if [[ -z "${FB2K_SDK_ROOT:-}" ]]; then
+    FB2K_SDK_ROOT="$PROJECT_DIR/.sdk/SDK-${SDK_VERSION}"
 fi
 mkdir -p "$FB2K_SDK_ROOT"
 FB2K_SDK_ROOT="$(cd "$FB2K_SDK_ROOT" && pwd)"
