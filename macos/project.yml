@@ -1,0 +1,55 @@
+name: foo_discogger
+
+options:
+  bundleIdPrefix: com.andruce
+  deploymentTarget:
+    macOS: "12.0"
+  createIntermediateGroups: true
+
+targets:
+  foo_discogger:
+    type: bundle
+    platform: macOS
+    deploymentTarget: "12.0"
+    sources:
+      - path: src
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.andruce.foo-discogger
+        PRODUCT_NAME: foo_discogger
+        WRAPPER_EXTENSION: component
+        MACH_O_TYPE: mh_bundle
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Resources/Info.plist
+        SKIP_INSTALL: YES
+        CODE_SIGNING_ALLOWED: NO
+        ARCHS: arm64
+        ONLY_ACTIVE_ARCH: NO
+        CLANG_CXX_LANGUAGE_STANDARD: gnu++20
+        CLANG_ENABLE_OBJC_ARC: YES
+        GCC_PREFIX_HEADER: src/Prefix.pch
+        GCC_PRECOMPILE_PREFIX_HEADER: YES
+        HEADER_SEARCH_PATHS:
+          - "$(FB2K_SDK_ROOT)"
+          - "$(FB2K_SDK_ROOT)/foobar2000"
+          - "$(FB2K_SDK_ROOT)/pfc"
+        LIBRARY_SEARCH_PATHS:
+          - "$(FB2K_SDK_ROOT)/foobar2000/SDK/build/Release"
+          - "$(FB2K_SDK_ROOT)/foobar2000/helpers/build/Release"
+          - "$(FB2K_SDK_ROOT)/foobar2000/foobar2000_component_client/build/Release"
+          - "$(FB2K_SDK_ROOT)/foobar2000/shared/build/Release"
+          - "$(FB2K_SDK_ROOT)/pfc/build/Release"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-lfoobar2000_component_client"
+          - "-lfoobar2000_SDK_helpers"
+          - "-lfoobar2000_SDK"
+          - "-lshared"
+          - "-lpfc"
+          - "-lsqlite3"
+          - "-lz"
+    dependencies:
+      - sdk: Cocoa.framework
+      - sdk: Security.framework
+      - sdk: libsqlite3.tbd
+      - sdk: libz.tbd

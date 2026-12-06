@@ -1,46 +1,39 @@
-
-name: Build macOS ARM64
+name: Build foobar2000 macOS ARM64 component
 
 on:
-  workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [port/macos-arm64]
+  pull_request:
+    branches: [port/macos-arm64]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: macos-26
-
+    timeout-minutes: 90
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Show build environment
+      - uses: actions/checkout@v4
+      - name: Verify Apple Silicon runner
+        shell: bash
         run: |
-          uname -m
-          sw_vers
-          clang++ --version
-          cmake --version
-
-      - name: Install dependencies
-        run: |
-          brew install cmake ninja
-
-      - name: Configure
-        run: |
-          cmake -S . -B build \
-            -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0
-
-      - name: Compile
-        run: |
-          cmake --build build --parallel 3
-
-      - name: Upload compiled binaries
+          set -euo pipefail
+          echo "Runner architecture: $(uname -m)"
+          [[ "$(uname -m)" == "arm64" ]] || {
+            echo "::error::This job must run on an Apple Silicon runner."
+            exit 1
+          }
+          xcodebuild -version
+      - name: Install build tools
+        run: brew install sevenzip xcodegen
+      - name: Build component
+        run: ./macos/Scripts/build.sh
+      - name: Upload component bundle
         uses: actions/upload-artifact@v4
         with:
-          name: macos-arm64-build
-          path: build/
+          name: foo_discogger-macos-arm64
+          path: macos/build/artifacts/foo_discogger-macos-arm64.zip
           if-no-files-found: error
+          retention-days: 14

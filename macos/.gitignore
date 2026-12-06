@@ -1,0 +1,14 @@
+# Downloaded SDK and generated Xcode project
+.sdk/
+foo_discogger.xcodeproj/
+
+# Build output
+build/
+DerivedData/
+*.component/
+*.dSYM/
+
+# macOS metadata
+.DS_Store
+.AppleDouble
+._*
