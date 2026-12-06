@@ -2,7 +2,7 @@
 
 This directory contains the native macOS port of `foo_discogger`, separate from the existing Windows implementation.
 
-> **Port status: scaffold only.** This initial commit creates a native Xcode component target and Apple Silicon CI build. Discogs search, OAuth, tagging, artwork, and GUI functionality have not yet been ported. The component currently serves only as an SDK integration/load test.
+> **Port status: early functional development.** The native component bundle and lifecycle load successfully. The first metadata transport is now implemented: it fetches a Discogs release by numeric ID, parses its JSON response, and displays the main release fields and tracklist in a native AppKit alert. Database search, OAuth, tagging, artwork, and the complete GUI are not yet ported.
 
 ## Target
 
@@ -13,7 +13,15 @@ This directory contains the native macOS port of `foo_discogger`, separate from 
 - Deployment target: macOS 12.0
 - UI technology: AppKit / Objective-C++
 
-The SDK is downloaded from the official [foobar2000 SDK page](https://www.foobar2000.org/SDK) when needed. It is not vendored into this repository.
+## Test the Discogs API transport
+
+After installing the component, right-click a track in foobar2000 and choose:
+
+**Tagging → Discogger → Look up Discogs release ID...**
+
+Enter a numeric Discogs release ID. The component makes a read-only HTTPS request to `https://api.discogs.com/releases/{id}`, sends a descriptive User-Agent, parses the JSON response, and displays artist, year, country, format, track count, and a short tracklist. The result includes the Discogs release URL and attribution, with a button to open the release page.
+
+The test command does not yet authenticate. Discogs endpoints that require credentials will return an explanatory HTTP error; OAuth and database search are the next implementation stages. The client disables local response caching and reports the rate-limit headers returned by Discogs.
 
 ## Local build
 
@@ -49,7 +57,7 @@ To download another official SDK release, set `FB2K_SDK_VERSION`. Check that rel
 1. Preserve the Windows project and sources; make macOS changes under `macos/`.
 2. Move only genuinely portable C++ into `macos/src/Core/` after auditing dependencies.
 3. Put OS and foobar2000 integration behind macOS-specific adapters.
-4. Implement the GUI with AppKit and Objective-C++, not ATL/WTL or emulated Win32 dialogs.
+4. Implement the GUI with AppKit / Objective-C++, not ATL/WTL or emulated Win32 dialogs.
 5. Port incrementally and preserve the existing Discogs workflow; a successful stub build is not a completed port.
 
 See [PORTING_PLAN.md](PORTING_PLAN.md) for the source audit and implementation sequence.
