@@ -2,7 +2,7 @@
 
 This directory contains the native macOS port of `foo_discogger`, separate from the existing Windows implementation.
 
-> **Port status: early functional development.** The native component bundle and lifecycle load successfully. The first metadata transport is now implemented: it fetches a Discogs release by numeric ID, parses its JSON response, and displays the main release fields and tracklist in a native AppKit alert. Database search, OAuth, tagging, artwork, and the complete GUI are not yet ported.
+> **Port status: functional API and search prototype.** The native component bundle and lifecycle load successfully. Discogs OAuth 1.0a authorization is implemented with credentials stored in macOS Keychain. The component can fetch a release by ID and search the Discogs release database with paginated native results. Full metadata-to-foobar2000 tag mapping/writing, artwork handling, and the complete original GUI remain under development.
 
 ## Target
 
@@ -13,15 +13,16 @@ This directory contains the native macOS port of `foo_discogger`, separate from 
 - Deployment target: macOS 12.0
 - UI technology: AppKit / Objective-C++
 
-## Test the Discogs API transport
+## Connect to Discogs and search releases
 
-After installing the component, right-click a track in foobar2000 and choose:
+1. Create an application in Discogs under **Settings → Developers** and keep its Consumer Key and Consumer Secret available locally.
+2. In foobar2000, right-click a track and choose **Tagging → Discogger → Connect Discogs account...**. Enter the application credentials, approve the app in your browser, and paste the OAuth verifier when prompted. Consumer credentials and OAuth tokens are stored in macOS Keychain.
+3. Choose **Tagging → Discogger → Search Discogs database...**. Enter an artist, a release title, or both. The native result table shows 25 releases per page and supports Previous/Next navigation. Select a result and choose **Fetch selected** to retrieve the full release record.
+4. **Tagging → Discogger → Look up Discogs release ID...** remains available for direct numeric-ID testing.
 
-**Tagging → Discogger → Look up Discogs release ID...**
+Database search uses the authenticated `GET /database/search` endpoint with `type=release`, artist/release-title filters, and the `page` / `per_page` pagination parameters. Selecting a result fetches its full `/releases/{id}` record. Both requests send the component User-Agent and use the OAuth credentials from Keychain.
 
-Enter a numeric Discogs release ID. The component makes a read-only HTTPS request to `https://api.discogs.com/releases/{id}`, sends a descriptive User-Agent, parses the JSON response, and displays artist, year, country, format, track count, and a short tracklist. The result includes the Discogs release URL and attribution, with a button to open the release page.
-
-The test command does not yet authenticate. Discogs endpoints that require credentials will return an explanatory HTTP error; OAuth and database search are the next implementation stages. The client disables local response caching and reports the rate-limit headers returned by Discogs.
+The current search/lookup UI previews fetched release details. The complete field mapping and write-back into foobar2000 track tags is still being reconciled with the legacy Windows implementation.
 
 ## Local build
 
