@@ -13,7 +13,7 @@ DECLARE_COMPONENT_VERSION(
 VALIDATE_COMPONENT_FILENAME("foo_discogger.component");
 
 namespace {
-class discogger_mac_initquit final : public initquit {
+class discogger_mac_initquit : public initquit {
 public:
     void on_init() override {
         console::info("Discogger macOS port scaffold loaded (functionality not yet ported).");
@@ -24,5 +24,5 @@ public:
     }
 };
 
-FB2K_SERVICE_FACTORY(discogger_mac_initquit);
+static initquit_factory_t<discogger_mac_initquit> g_discogger_mac_initquit;
 } // namespace
