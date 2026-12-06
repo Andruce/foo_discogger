@@ -1344,7 +1344,7 @@ static void FetchSelectedRelease(NSString *releaseID,
                             NSAlert *accepted = [[NSAlert alloc] init];
                             accepted.messageText = @"Track mapping confirmed";
                             accepted.informativeText = [NSString stringWithFormat:
-                                @"The file-to-track assignments have been confirmed for the next tagging step.\n\n%@\n\nNo file metadata or audio files have been modified.",
+                                @"The file-to-track assignments have been reviewed and confirmed. The mapping is not saved for later use yet.\n\n%@\n\nNo file metadata or audio files have been modified.",
                                 mappingSummary ?: @""];
                             [accepted addButtonWithTitle:@"Open on Discogs"];
                             [accepted addButtonWithTitle:@"Close"];
