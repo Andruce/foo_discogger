@@ -1,0 +1,119 @@
+#include "DiscogsTagPreview.h"
+
+#include <cassert>
+#include <iostream>
+#include <string>
+#include <vector>
+
+using namespace discogger::model;
+
+static const TagPreviewRow *find_row(const std::vector<TagPreviewRow>& rows,
+                                     std::size_t fileIndex,
+                                     const std::string& name) {
+    for (const auto& row : rows) {
+        if (row.file_index == fileIndex && row.tag_name == name) return &row;
+    }
+    return nullptr;
+}
+
+int main() {
+    Release release;
+    release.id = "123456";
+    release.master_id = "123";
+    release.title = "A Release";
+    release.year = "2024";
+    release.released = "2024-05-10";
+    release.release_month = "05";
+    release.country = "UK";
+    release.average_rating = "4.5";
+    release.rating_votes = "12";
+    release.genres = {"Electronic"};
+    release.styles = {"Ambient", "Downtempo"};
+    release.artists = {ArtistCredit{"7", "Release Artist", "", "", "", "", ""}};
+    release.labels = {
+        Label{"80", "Example Label", "CAT-001"},
+        Label{"81", "Other Label", "CAT-002"}
+    };
+
+    TrackNormalizationResult normalized;
+    normalized.normalized_track_count = 2;
+    normalized.discs.resize(1);
+    normalized.discs[0].disc_number = 1;
+    normalized.discs[0].tracks = {
+        NormalizedTrack{
+            .track_number = 1,
+            .disc_track_number = 1,
+            .disc_number = 1,
+            .title = "First",
+            .duration_seconds = 180,
+            .artists = {ArtistCredit{"7", "Track Artist", "", "", "", "", ""}}
+        },
+        NormalizedTrack{
+            .track_number = 2,
+            .disc_track_number = 2,
+            .disc_number = 1,
+            .title = "Correct Discogs Title",
+            .duration_seconds = 210,
+            .artists = {ArtistCredit{"8", "Guest Artist", "", "", "", "", ""}}
+        }
+    };
+
+    // File 0 deliberately maps to the second Discogs track. File 1 maps to the first.
+    const std::vector<TrackMapping> mappings = {
+        TrackMapping{0, 0, 1, true},
+        TrackMapping{1, 0, 0, true}
+    };
+
+    ExistingTagValues file0{
+        {"TITLE", {"Incorrect local spelling"}},
+        {"ALBUM", {"An older album value"}},
+        {"DISCOGS_RATING", {"3.0"}}
+    };
+    ExistingTagValues file1{
+        {"TITLE", {"First"}},
+        {"ARTIST", {"Track Artist"}},
+        {"TRACKNUMBER", {"01"}}
+    };
+
+    std::vector<TagPreviewRow> rows;
+    std::string error;
+    assert(build_default_tag_preview(release, normalized, mappings,
+                                     {file0, file1}, rows, error));
+
+    const auto *title0 = find_row(rows, 0, "TITLE");
+    assert(title0 != nullptr);
+    assert(title0->proposed_values.size() == 1);
+    assert(title0->proposed_values[0] == "Correct Discogs Title");
+    assert(title0->action == TagPreviewAction::keep_existing); // TITLE is add-only by default.
+
+    const auto *album0 = find_row(rows, 0, "ALBUM");
+    assert(album0 != nullptr && album0->action == TagPreviewAction::keep_existing);
+
+    const auto *rating0 = find_row(rows, 0, "DISCOGS_RATING");
+    assert(rating0 != nullptr && rating0->action == TagPreviewAction::update);
+    assert(rating0->proposed_values[0] == "4.5");
+
+    const auto *title1 = find_row(rows, 1, "TITLE");
+    assert(title1 != nullptr && title1->action == TagPreviewAction::unchanged);
+    const auto *trackNumber0 = find_row(rows, 0, "TRACKNUMBER");
+    assert(trackNumber0 != nullptr && trackNumber0->proposed_values[0] == "02");
+    const auto *trackNumber1 = find_row(rows, 1, "TRACKNUMBER");
+    assert(trackNumber1 != nullptr && trackNumber1->proposed_values[0] == "01");
+
+    const auto *artist0 = find_row(rows, 0, "ARTIST");
+    assert(artist0 != nullptr && artist0->proposed_values[0] == "Guest Artist");
+    const auto *albumArtist0 = find_row(rows, 0, "ALBUM ARTIST");
+    assert(albumArtist0 != nullptr && albumArtist0->proposed_values[0] == "Release Artist");
+
+    // Duplicate target assignments must never yield a tag preview.
+    const std::vector<TrackMapping> duplicateMappings = {
+        TrackMapping{0, 0, 0, true},
+        TrackMapping{1, 0, 0, true}
+    };
+    assert(!build_default_tag_preview(release, normalized, duplicateMappings,
+                                      {file0, file1}, rows, error));
+    assert(!error.empty());
+
+    std::cout << "DiscogsTagPreviewTests passed\n";
+    return 0;
+}
