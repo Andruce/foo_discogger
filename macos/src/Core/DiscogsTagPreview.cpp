@@ -9,37 +9,33 @@
 namespace discogger::model {
 namespace {
 
-struct MappingSpec {
-    const char *name;
-    bool enable_write;
-    bool enable_update;
-};
-
-constexpr MappingSpec kDefaultFields[] = {
-    {"ARTIST", true, false},
-    {"TITLE", true, false},
-    {"ALBUM", true, false},
-    {"DATE", true, false},
-    {"GENRE", true, false},
-    {"ALBUM ARTIST", true, false},
-    {"TRACKNUMBER", true, false},
-    {"TOTALTRACKS", true, false},
-    {"DISCNUMBER", true, false},
-    {"TOTALDISCS", true, false},
-    {"STYLE", true, false},
-    {"DISCOGS_LABEL", true, false},
-    {"DISCOGS_CATALOG", true, false},
-    {"DISCOGS_COUNTRY", true, false},
-    {"DISCOGS_RELEASE_ID", true, false},
-    {"DISCOGS_MASTER_RELEASE_ID", true, false},
-    {"DISCOGS_ARTIST_ID", true, false},
-    {"DISCOGS_LABEL_ID", true, false},
-    {"DISCOGS_RELEASED", true, false},
-    {"DISCOGS_RELEASE_YEAR", true, false},
-    {"DISCOGS_RELEASE_MONTH", true, false},
-    {"DISCOGS_RATING", true, true},
-    {"DISCOGS_VOTES", true, true}
-};
+std::vector<TagMappingDefinition> make_default_fields() {
+    return {
+        {"ARTIST", "", true, false, true},
+        {"TITLE", "", true, false, true},
+        {"ALBUM", "", true, false, true},
+        {"DATE", "", true, false, true},
+        {"GENRE", "", true, false, true},
+        {"ALBUM ARTIST", "", true, false, true},
+        {"TRACKNUMBER", "", true, false, true},
+        {"TOTALTRACKS", "", true, false, true},
+        {"DISCNUMBER", "", true, false, true},
+        {"TOTALDISCS", "", true, false, true},
+        {"STYLE", "", true, false, true},
+        {"DISCOGS_LABEL", "", true, false, true},
+        {"DISCOGS_CATALOG", "", true, false, true},
+        {"DISCOGS_COUNTRY", "", true, false, true},
+        {"DISCOGS_RELEASE_ID", "", true, false, true},
+        {"DISCOGS_MASTER_RELEASE_ID", "", true, false, true},
+        {"DISCOGS_ARTIST_ID", "", true, false, true},
+        {"DISCOGS_LABEL_ID", "", true, false, true},
+        {"DISCOGS_RELEASED", "", true, false, true},
+        {"DISCOGS_RELEASE_YEAR", "", true, false, true},
+        {"DISCOGS_RELEASE_MONTH", "", true, false, true},
+        {"DISCOGS_RATING", "", true, true, true},
+        {"DISCOGS_VOTES", "", true, true, true}
+    };
+}
 
 void append_unique(std::vector<std::string>& output, const std::string& value) {
     if (!value.empty() && std::find(output.begin(), output.end(), value) == output.end()) {
@@ -97,12 +93,12 @@ std::string padded_number(std::size_t value) {
 }
 
 std::vector<std::string> proposed_values(
-    const MappingSpec& spec,
+    const TagMappingDefinition& spec,
     const Release& release,
     const Disc& disc,
     const NormalizedTrack& track,
     const TrackNormalizationResult& normalized) {
-    const std::string field = spec.name;
+    const std::string field = spec.tag_name;
 
     if (field == "ARTIST") return artist_names(track.artists);
     if (field == "TITLE") return track.title.empty()
@@ -156,11 +152,16 @@ bool values_equal(const std::vector<std::string>& left,
 
 } // namespace
 
-bool build_default_tag_preview(
+std::vector<TagMappingDefinition> default_tag_mappings() {
+    return make_default_fields();
+}
+
+bool build_tag_preview(
     const Release& release,
     const TrackNormalizationResult& normalized,
     const std::vector<TrackMapping>& mappings,
     const std::vector<ExistingTagValues>& existing_by_file,
+    const std::vector<TagMappingDefinition>& tag_mappings,
     std::vector<TagPreviewRow>& output,
     std::string& error) {
     output.clear();
@@ -207,16 +208,16 @@ bool build_default_tag_preview(
         const auto& track = disc.tracks[mapping.track_index];
         const auto& existing = existing_by_file[fileIndex];
 
-        for (const auto& spec : kDefaultFields) {
-            if (!spec.enable_write && !spec.enable_update) continue;
+        for (const auto& spec : tag_mappings) {
+            if (spec.tag_name.empty() || (!spec.enable_write && !spec.enable_update)) continue;
 
             auto proposed = proposed_values(spec, release, disc, track, normalized);
-            const auto& oldValues = existing_values_for(existing, spec.name);
+            const auto& oldValues = existing_values_for(existing, spec.tag_name);
             if (proposed.empty() && oldValues.empty()) continue;
 
             TagPreviewRow row;
             row.file_index = fileIndex;
-            row.tag_name = spec.name;
+            row.tag_name = spec.tag_name;
             row.existing_values = oldValues;
             row.proposed_values = std::move(proposed);
 
@@ -243,6 +244,17 @@ bool build_default_tag_preview(
     output = std::move(rows);
     error.clear();
     return true;
+}
+
+bool build_default_tag_preview(
+    const Release& release,
+    const TrackNormalizationResult& normalized,
+    const std::vector<TrackMapping>& mappings,
+    const std::vector<ExistingTagValues>& existing_by_file,
+    std::vector<TagPreviewRow>& output,
+    std::string& error) {
+    return build_tag_preview(release, normalized, mappings, existing_by_file,
+                             default_tag_mappings(), output, error);
 }
 
 } // namespace discogger::model
