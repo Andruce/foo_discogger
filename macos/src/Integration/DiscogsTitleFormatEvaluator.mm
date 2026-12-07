@@ -239,6 +239,8 @@ Values decode_array(std::string_view value) {
 }
 
 
+bool is_encoded_array(std::string_view value);
+
 std::size_t encoded_array_depth(std::string_view value) {
     if (!is_encoded_array(value)) return 0;
     const Values items = decode_array(value);
