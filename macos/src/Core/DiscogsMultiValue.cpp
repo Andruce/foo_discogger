@@ -188,8 +188,9 @@ bool parse_number(std::string_view text, double& value) {
 
 std::string number_string(double value) {
     if (!std::isfinite(value)) return "0";
+    // Mirrors the original Windows PRINTDOUBLE helper's default stream precision.
     std::ostringstream stream;
-    stream << std::setprecision(15) << value;
+    stream << value;
     return stream.str();
 }
 
@@ -251,8 +252,15 @@ bool join_bottom_arrays(Value& value, const Value& delimiterValue,
     const bool hasNestedArray = std::any_of(value.items.begin(), value.items.end(),
         [](const Value& item) { return item.array; });
     if (hasNestedArray) {
-        for (auto& item : value.items) {
-            if (item.array && !join_bottom_arrays(item, delimiterValue, names, error)) return false;
+        if (delimiterValue.array && delimiterValue.items.size() != value.items.size()) {
+            error = "Join delimiter array width does not match the value being joined.";
+            return false;
+        }
+        for (std::size_t i = 0; i < value.items.size(); ++i) {
+            if (!value.items[i].array) continue;
+            const Value& nestedDelimiter = delimiterValue.array
+                ? delimiterValue.items[i] : delimiterValue;
+            if (!join_bottom_arrays(value.items[i], nestedDelimiter, names, error)) return false;
         }
         return true;
     }
@@ -300,6 +308,54 @@ std::string trim_string(std::string value) {
     return std::string(first, last);
 }
 
+bool extend_deepest_arrays(Value& target, const Value& source, std::string& error) {
+    if (!target.array) return true;
+    const bool hasNestedArrays = std::any_of(target.items.begin(), target.items.end(),
+        [](const Value& item) { return item.array; });
+    if (!hasNestedArrays) {
+        if (!source.array || std::any_of(source.items.begin(), source.items.end(),
+            [](const Value& item) { return item.array; })) {
+            error = "$extend requires matching nested array shapes.";
+            return false;
+        }
+        target.items.insert(target.items.end(), source.items.begin(), source.items.end());
+        return true;
+    }
+    if (!source.array || source.items.size() != target.items.size()) {
+        error = "$extend requires matching nested array shapes.";
+        return false;
+    }
+    for (std::size_t i = 0; i < target.items.size(); ++i) {
+        if (!target.items[i].array) continue;
+        if (!extend_deepest_arrays(target.items[i], source.items[i], error)) return false;
+    }
+    return true;
+}
+
+bool append_deepest_items(Value& target, const Value& source, std::string& error) {
+    if (!target.array) return true;
+    const bool hasNestedArrays = std::any_of(target.items.begin(), target.items.end(),
+        [](const Value& item) { return item.array; });
+    if (!hasNestedArrays) {
+        if (source.array) {
+            error = "$append requires scalar values at the destination array depth.";
+            return false;
+        }
+        target.items.push_back(source);
+        return true;
+    }
+    if (source.array && source.items.size() != target.items.size()) {
+        error = "$append source width does not match the nested target array.";
+        return false;
+    }
+    for (std::size_t i = 0; i < target.items.size(); ++i) {
+        if (!target.items[i].array) continue;
+        const Value& nestedSource = source.array ? source.items[i] : source;
+        if (!append_deepest_items(target.items[i], nestedSource, error)) return false;
+    }
+    return true;
+}
+
 bool check_count(std::string_view function, std::size_t actual,
                  std::size_t minimum, std::size_t maximum,
                  std::string& error) {
@@ -330,6 +386,45 @@ bool apply_multi_value_function(
             Value value = params[0];
             const Value delimiter = params.size() == 2 ? params[1] : Value{false, ", ", {}};
             if (!join_bottom_arrays(value, delimiter, function == "joinnames", error)) return false;
+            result = serialize(value);
+            return true;
+        }
+
+        if (function == "unique" || function == "first" ||
+            function == "last" || function == "element" || function == "length") {
+            const std::size_t expected = function == "element" ? 2 : 1;
+            if (!check_count(function, params.size(), expected, expected, error)) return false;
+            Value value = params[0];
+            if (function == "unique") {
+                if (value.array) {
+                    std::vector<Value> uniqueItems;
+                    std::vector<std::string> seen;
+                    for (const auto& item : value.items) {
+                        const std::string encoded = serialize(item);
+                        if (std::find(seen.begin(), seen.end(), encoded) == seen.end()) {
+                            seen.push_back(encoded);
+                            uniqueItems.push_back(item);
+                        }
+                    }
+                    value.items = std::move(uniqueItems);
+                }
+            } else if (function == "first" || function == "last") {
+                if (value.array && !value.items.empty()) {
+                    value = function == "first" ? value.items.front() : value.items.back();
+                } else if (value.array) {
+                    value = Value{};
+                }
+            } else if (function == "element") {
+                std::size_t index = 0;
+                if (params[1].array || !parse_size(params[1].scalar, index)) {
+                    error = "$element requires a non-negative integer index.";
+                    return false;
+                }
+                if (value.array && index < value.items.size()) value = value.items[index];
+                else value = Value{};
+            } else {
+                value = Value{false, std::to_string(value.array ? value.items.size() : 0), {}};
+            }
             result = serialize(value);
             return true;
         }
@@ -594,8 +689,8 @@ bool apply_multi_value_function(
                         if (right == 0) throw std::invalid_argument("$multi_mod cannot divide by zero.");
                         return number_string(std::fmod(left, right));
                     }
-                    if (function == "multi_min") return number_string(std::min(left, right));
-                    return number_string(std::max(left, right));
+                    if (function == "multi_min") return left <= right ? leftText : number_string(right);
+                    return left >= right ? leftText : number_string(right);
                 }, error)) return false;
             }
             result = serialize(value);
@@ -735,27 +830,33 @@ bool apply_multi_value_function(
             return true;
         }
 
-        if (function == "extend") {
-            if (!check_count(function, params.size(), 2, std::numeric_limits<std::size_t>::max(), error)) return false;
+        if (function == "extend" || function == "sextend") {
+            if (!check_count(function, params.size(), 2,
+                             std::numeric_limits<std::size_t>::max(), error)) return false;
             Value value = params[0];
             if (!value.array) {
                 error = "$" + function + " requires an array as its first parameter.";
                 return false;
             }
-            const std::size_t depth = value_depth(value);
             for (std::size_t i = 1; i < params.size(); ++i) {
-                if (!params[i].array || value_depth(params[i]) != depth) {
+                const Value& source = params[i];
+                if (!source.array || value_depth(source) != value_depth(value)) {
                     error = "$" + function + " requires arrays of matching depth.";
                     return false;
                 }
-                value.items.insert(value.items.end(), params[i].items.begin(), params[i].items.end());
+                if (function == "extend") {
+                    if (!extend_deepest_arrays(value, source, error)) return false;
+                } else {
+                    value.items.insert(value.items.end(), source.items.begin(), source.items.end());
+                }
             }
             result = serialize(value);
             return true;
         }
 
         if (function == "append" || function == "sappend") {
-            if (!check_count(function, params.size(), 2, std::numeric_limits<std::size_t>::max(), error)) return false;
+            if (!check_count(function, params.size(), 2,
+                             std::numeric_limits<std::size_t>::max(), error)) return false;
             Value value = params[0];
             if (!value.array) {
                 Value wrapped;
@@ -765,11 +866,16 @@ bool apply_multi_value_function(
             }
             const std::size_t depth = value_depth(value);
             for (std::size_t i = 1; i < params.size(); ++i) {
-                if (value_depth(params[i]) + 1 != depth) {
-                    error = "$" + function + " requires appended values to be one array level shallower.";
-                    return false;
+                const Value& source = params[i];
+                if (function == "append") {
+                    if (!append_deepest_items(value, source, error)) return false;
+                } else {
+                    if (value_depth(source) + 1 != depth) {
+                        error = "$sappend requires an appended value one array level shallower than its target.";
+                        return false;
+                    }
+                    value.items.push_back(source);
                 }
-                value.items.push_back(params[i]);
             }
             result = serialize(value);
             return true;
@@ -778,7 +884,8 @@ bool apply_multi_value_function(
         if (function == "any" || function == "all" || function == "count" || function == "sum") {
             if (!check_count(function, params.size(), 1, 1, error)) return false;
             Value value = params[0];
-            reduce_bottom_arrays(value, [function](Value& array) {
+            bool invalidNumericValue = false;
+            reduce_bottom_arrays(value, [function, &invalidNumericValue](Value& array) {
                 bool anyNonEmpty = false;
                 std::size_t trueCount = 0;
                 double total = 0;
@@ -789,7 +896,10 @@ bool apply_multi_value_function(
                     if (truthy(item.scalar)) ++trueCount;
                     allTruthy = allTruthy && truthy(item.scalar);
                     double numeric = 0;
-                    if (!parse_number(item.scalar, numeric)) numeric = 0;
+                    if (!parse_number(item.scalar, numeric)) {
+                        invalidNumericValue = true;
+                        continue;
+                    }
                     total += numeric;
                 }
                 if (function == "any") {
@@ -802,6 +912,10 @@ bool apply_multi_value_function(
                     array = Value{false, number_string(total), {}};
                 }
             });
+            if (function == "sum" && invalidNumericValue) {
+                error = "$sum requires numeric array values.";
+                return false;
+            }
             result = serialize(value);
             return true;
         }
