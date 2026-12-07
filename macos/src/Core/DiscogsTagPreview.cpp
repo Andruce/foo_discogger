@@ -215,6 +215,7 @@ bool build_tag_preview(
     }
 
     std::vector<TagPreviewRow> rows;
+    std::vector<TagExpressionState> expressionStates(existing_by_file.size());
     for (std::size_t fileIndex = 0; fileIndex < orderedMappings.size(); ++fileIndex) {
         const auto& mapping = *orderedMappings[fileIndex];
         const auto& disc = normalized.discs[mapping.disc_index];
@@ -236,7 +237,7 @@ bool build_tag_preview(
             if (hasCustomExpression && expression_evaluator) {
                 std::string expressionError;
                 if (!expression_evaluator(spec.format_expression, fileIndex,
-                                          proposed, expressionError)) {
+                                          expressionStates[fileIndex], proposed, expressionError)) {
                     error = "Could not evaluate mapping '" + spec.tag_name + "'";
                     if (!expressionError.empty()) error += ": " + expressionError;
                     output.clear();
