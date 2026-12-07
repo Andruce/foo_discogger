@@ -340,6 +340,12 @@ int main() {
     assert(writePlan.size() == 1);
     assert(writePlan[0].proposed_values == std::vector<std::string>({"12345", "67890"}));
 
+    TagWriteMutation invalidIdMutation{
+        0, "DISCOGS_ARTIST_ID", TagWriteAction::add, {}, {"artist-123"}
+    };
+    assert(!validate_tag_write_precondition(invalidIdMutation, {}, error));
+    assert(error.find("decimal digits only") != std::string::npos);
+
     // Duplicate target assignments must never yield a tag preview.
     const std::vector<TrackMapping> duplicateMappings = {
         TrackMapping{0, 0, 0, true},
