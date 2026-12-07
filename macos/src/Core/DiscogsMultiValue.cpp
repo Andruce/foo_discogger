@@ -354,6 +354,71 @@ bool apply_multi_value_function(
             return true;
         }
 
+        if (function == "multi_if") {
+            if (!check_count(function, params.size(), 3, 3, error)) return false;
+            Value value = params[0];
+            if (!map_triple(value, params[1], params[2],
+                [](const std::string& condition, const std::string& yes, const std::string& no) {
+                    return truthy(condition) ? yes : no;
+                }, error)) return false;
+            result = serialize(value);
+            return true;
+        }
+
+        if (function == "multi_if2") {
+            if (!check_count(function, params.size(), 2, 2, error)) return false;
+            Value value = params[0];
+            if (!map_pair(value, params[1],
+                [](const std::string& condition, const std::string& no) {
+                    return truthy(condition) ? condition : no;
+                }, error)) return false;
+            result = serialize(value);
+            return true;
+        }
+
+        if (function == "multi_greater") {
+            if (!check_count(function, params.size(), 2, 2, error)) return false;
+            Value value = params[0];
+            bool validNumbers = true;
+            if (!map_pair(value, params[1],
+                [&validNumbers](const std::string& left, const std::string& right) {
+                    double a = 0, b = 0;
+                    if (!parse_number(left, a) || !parse_number(right, b)) {
+                        validNumbers = false;
+                        return std::string{};
+                    }
+                    return a > b ? std::string("1") : std::string{};
+                }, error)) return false;
+            if (!validNumbers) {
+                error = "$multi_greater requires numeric values.";
+                return false;
+            }
+            result = serialize(value);
+            return true;
+        }
+
+        if (function == "sextend") {
+            if (!check_count(function, params.size(), 2, std::numeric_limits<std::size_t>::max(), error)) return false;
+            Value value = params[0];
+            auto depthOf = [](const auto& self, const Value& node) -> std::size_t {
+                if (!node.array || node.items.empty()) return 0;
+                std::size_t depth = 0;
+                for (const auto& item : node.items) depth = std::max(depth, self(self, item));
+                return depth + 1;
+            };
+            for (std::size_t i = 1; i < params.size(); ++i) {
+                if (depthOf(depthOf, value) != depthOf(depthOf, params[i])) {
+                    error = "$sextend requires arrays at matching depth.";
+                    return false;
+                }
+                if (value.array) {
+                    value.items.insert(value.items.end(), params[i].items.begin(), params[i].items.end());
+                }
+            }
+            result = serialize(value);
+            return true;
+        }
+
         if (function == "multi_trim" || function == "multi_len") {
             if (!check_count(function, params.size(), 1, 1, error)) return false;
             Value value = params[0];
