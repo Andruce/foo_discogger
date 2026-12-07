@@ -178,12 +178,9 @@ std::string number_string(double value) {
 }
 
 Value flatten_value(const Value& input) {
+    if (!input.array) return input;
     Value result;
     result.array = true;
-    if (!input.array) {
-        result.items.push_back(input);
-        return result;
-    }
     for (const auto& item : input.items) {
         if (item.array) {
             Value nested = flatten_value(item);
@@ -257,13 +254,10 @@ bool apply_multi_value_function(
         if (function == "arrayn") {
             if (!check_count(function, params.size(), 1, 2, error)) return false;
             if (params.size() == 1) {
-                if (params[0].array) result = serialize(params[0]);
-                else {
-                    Value array;
-                    array.array = true;
-                    array.items.push_back(std::move(params[0]));
-                    result = serialize(array);
-                }
+                Value array;
+                array.array = true;
+                array.items.push_back(std::move(params[0]));
+                result = serialize(array);
                 return true;
             }
             std::size_t width = 0;
@@ -390,10 +384,6 @@ bool apply_multi_value_function(
 
         if (function == "multi_pad" || function == "multi_pad_right") {
             if (!check_count(function, params.size(), 2, 3, error)) return false;
-            if (params[1].array || (params.size() == 3 && params[2].array)) {
-                error = "Padding width and character parameters must be scalar or correspond to the input array.";
-                return false;
-            }
             Value value = params[0];
             const Value padCharacter = params.size() == 3 ? params[2] : Value{false, " ", {}};
             if (!map_triple(value, params[1], padCharacter,
