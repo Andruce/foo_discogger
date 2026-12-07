@@ -147,7 +147,9 @@ int main() {
             std::vector<std::string>& values, std::string& evaluationError) {
             assert(expression == "%title% - custom");
             evaluatedFiles.push_back(fileIndex);
-            values = {fileIndex == 0 ? "Second - custom" : "First - custom"};
+            values = fileIndex == 0
+                ? std::vector<std::string>{"Second", "custom"}
+                : std::vector<std::string>{"First - custom"};
             evaluationError.clear();
             return true;
         };
@@ -155,7 +157,7 @@ int main() {
                              expressionMappings, evaluatedRows, error, evaluator));
     const auto *evaluatedExpression = find_row(evaluatedRows, 0, "CUSTOM_EXPRESSION");
     assert(evaluatedExpression != nullptr);
-    assert(evaluatedExpression->proposed_values == std::vector<std::string>{"Second - custom"});
+    assert(evaluatedExpression->proposed_values == std::vector<std::string>{"Second", "custom"});
     assert(evaluatedExpression->action == TagPreviewAction::add);
     assert(evaluatedFiles == std::vector<std::size_t>({0, 1}));
 
