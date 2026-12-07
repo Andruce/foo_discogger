@@ -222,6 +222,64 @@ Value flatten_value(const Value& input) {
     return result;
 }
 
+std::string join_values(const std::vector<std::string>& values,
+                        const std::vector<std::string>& delimiters,
+                        std::string_view fallback, bool names) {
+    std::string result;
+    bool first = true;
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        if (values[i].empty()) continue;
+        if (!first) {
+            std::string delimiter(fallback);
+            if (!delimiters.empty()) {
+                const std::size_t delimiterIndex = names ? i - 1 : (delimiters.size() % i);
+                delimiter = delimiters[delimiterIndex % delimiters.size()];
+            }
+            if (names && delimiter != ",") result += " ";
+            result += delimiter;
+            if (names && delimiter != ",") result += " ";
+        }
+        result += values[i];
+        first = false;
+    }
+    return result;
+}
+
+bool join_bottom_arrays(Value& value, const Value& delimiterValue,
+                        bool names, std::string& error) {
+    if (!value.array) return true;
+    const bool hasNestedArray = std::any_of(value.items.begin(), value.items.end(),
+        [](const Value& item) { return item.array; });
+    if (hasNestedArray) {
+        for (auto& item : value.items) {
+            if (item.array && !join_bottom_arrays(item, delimiterValue, names, error)) return false;
+        }
+        return true;
+    }
+
+    std::vector<std::string> values;
+    values.reserve(value.items.size());
+    for (const auto& item : value.items) values.push_back(item.scalar);
+
+    std::vector<std::string> delimiters;
+    if (delimiterValue.array) {
+        for (const auto& item : delimiterValue.items) {
+            if (item.array) {
+                error = "Join delimiters must be a one-dimensional array.";
+                return false;
+            }
+            delimiters.push_back(item.scalar);
+        }
+    } else if (!delimiterValue.scalar.empty()) {
+        delimiters.push_back(delimiterValue.scalar);
+    }
+
+    value.array = false;
+    value.items.clear();
+    value.scalar = join_values(values, delimiters, ", ", names);
+    return true;
+}
+
 template <typename Reducer>
 void reduce_bottom_arrays(Value& value, Reducer reducer) {
     if (!value.array) return;
@@ -265,6 +323,16 @@ bool apply_multi_value_function(
         std::vector<Value> params;
         params.reserve(parameters.size());
         for (const auto& parameter : parameters) params.emplace_back(parse_root(parameter));
+
+        if (function == "join" || function == "joinnames") {
+            const std::size_t expectedMinimum = function == "joinnames" ? 2 : 1;
+            if (!check_count(function, params.size(), expectedMinimum, 2, error)) return false;
+            Value value = params[0];
+            const Value delimiter = params.size() == 2 ? params[1] : Value{false, ", ", {}};
+            if (!join_bottom_arrays(value, delimiter, function == "joinnames", error)) return false;
+            result = serialize(value);
+            return true;
+        }
 
         if (function == "flatten") {
             if (!check_count(function, params.size(), 1, 1, error)) return false;
