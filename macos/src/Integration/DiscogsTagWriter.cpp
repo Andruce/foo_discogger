@@ -64,11 +64,12 @@ public:
         // multiplicity of the remaining proposed values.
         for (const auto& mutation : group->mutations) {
             info.meta_remove_field(mutation.tag_name.c_str());
-            info.meta_set(mutation.tag_name.c_str(), mutation.proposed_values.front().c_str());
+            const t_size metaIndex = info.meta_set(
+                mutation.tag_name.c_str(), mutation.proposed_values.front().c_str());
             for (std::size_t valueIndex = 1;
                  valueIndex < mutation.proposed_values.size(); ++valueIndex) {
-                info.meta_add(mutation.tag_name.c_str(),
-                              mutation.proposed_values[valueIndex].c_str());
+                info.meta_add_value(metaIndex,
+                                    mutation.proposed_values[valueIndex].c_str());
             }
         }
 
@@ -117,19 +118,21 @@ bool submit_discogs_tag_write_plan(
 
     std::vector<FileWriteGroup> groups;
     groups.reserve(groupsByIndex.size());
-    metadb_handle_list handles;
     for (auto& entry : groupsByIndex) {
-        FileWriteGroup group = std::move(entry.second);
-        const bool duplicateHandle = std::any_of(groups.begin(), groups.end(),
-            [&group](const FileWriteGroup& existing) {
-                return existing.handle == group.handle;
-            });
-        if (duplicateHandle) {
+        groups.emplace_back(std::move(entry.second));
+    }
+    std::sort(groups.begin(), groups.end(),
+        [](const FileWriteGroup& left, const FileWriteGroup& right) {
+            return left.handle < right.handle;
+        });
+
+    metadb_handle_list handles;
+    for (std::size_t index = 0; index < groups.size(); ++index) {
+        if (index > 0 && groups[index - 1].handle == groups[index].handle) {
             error = "The selection contains the same file more than once; refusing an ambiguous write.";
             return false;
         }
-        handles.add_item(group.handle);
-        groups.emplace_back(std::move(group));
+        handles.add_item(groups[index].handle);
     }
 
     if (handles.get_count() == 0) {
