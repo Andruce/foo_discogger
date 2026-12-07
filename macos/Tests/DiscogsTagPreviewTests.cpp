@@ -86,6 +86,19 @@ int main() {
     assert(title0->proposed_values[0] == "Correct Discogs Title");
     assert(title0->action == TagPreviewAction::keep_existing); // TITLE is add-only by default.
 
+    const auto builtInMappings = default_tag_mappings();
+    assert(!builtInMappings.empty());
+    assert(builtInMappings.front().tag_name == "ARTIST");
+    assert(builtInMappings.front().format_expression ==
+           "$joinnames(%<ARTISTS_NAME>%,%<ARTISTS_JOIN>%)");
+    bool hasOriginalTitleExpression = false;
+    for (const auto& definition : builtInMappings) {
+        if (definition.tag_name == "TITLE") {
+            hasOriginalTitleExpression = definition.format_expression == "%TRACK_TITLE%";
+        }
+    }
+    assert(hasOriginalTitleExpression);
+
     // A user mapping that enables updates for TITLE must change preview policy.
     auto editableMappings = default_tag_mappings();
     bool foundTitleMapping = false;
