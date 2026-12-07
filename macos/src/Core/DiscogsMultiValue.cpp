@@ -382,8 +382,8 @@ bool apply_multi_value_function(
             bool validNumbers = true;
             if (!map_pair(value, params[1],
                 [&validNumbers](const std::string& left, const std::string& right) {
-                    double a = 0, b = 0;
-                    if (!parse_number(left, a) || !parse_number(right, b)) {
+                    long long a = 0, b = 0;
+                    if (!parse_integer(left, a) || !parse_integer(right, b)) {
                         validNumbers = false;
                         return std::string{};
                     }
@@ -503,16 +503,13 @@ bool apply_multi_value_function(
             for (std::size_t i = 1; i < params.size(); ++i) {
                 if (!map_pair(value, params[i], [function](const std::string& leftText,
                     const std::string& rightText) {
-                    if (function == "multi_div" || function == "multi_greater") {
+                    if (function == "multi_div") {
                         long long left = 0, right = 0;
                         if (!parse_integer(leftText, left) || !parse_integer(rightText, right)) {
                             throw std::invalid_argument("An integer multi-value operand is invalid.");
                         }
-                        if (function == "multi_div") {
-                            if (right == 0) throw std::invalid_argument("$multi_div cannot divide by zero.");
-                            return std::to_string(left / right);
-                        }
-                        return left > right ? std::string("1") : std::string{};
+                        if (right == 0) throw std::invalid_argument("$multi_div cannot divide by zero.");
+                        return std::to_string(left / right);
                     }
                     double left = 0, right = 0;
                     if (!parse_number(leftText, left) || !parse_number(rightText, right)) {
@@ -550,19 +547,11 @@ bool apply_multi_value_function(
         }
 
         if (function == "multi_cut" || function == "multi_left" ||
-            function == "multi_right" || function == "multi_greater" ||
-            function == "multi_longer") {
+            function == "multi_right" || function == "multi_longer") {
             if (!check_count(function, params.size(), 2, 2, error)) return false;
             Value value = params[0];
             if (!map_pair(value, params[1], [function](const std::string& text,
                 const std::string& argument) {
-                if (function == "multi_greater") {
-                    long long left = 0, right = 0;
-                    if (!parse_integer(text, left) || !parse_integer(argument, right)) {
-                        throw std::invalid_argument("$multi_greater requires integer operands.");
-                    }
-                    return left > right ? std::string("1") : std::string{};
-                }
                 if (function == "multi_longer") {
                     // Preserve the Windows implementation's comparison direction:
                     // it yields true when the left value is shorter than the argument.
@@ -603,25 +592,6 @@ bool apply_multi_value_function(
                 const double rounded = std::floor(scaled + (number > 0 ? 0.5 : -0.5)) / factor;
                 return number_string(rounded);
             }, error)) return false;
-            result = serialize(value);
-            return true;
-        }
-
-        if (function == "multi_if" || function == "multi_if2") {
-            const std::size_t expected = function == "multi_if" ? 3 : 2;
-            if (!check_count(function, params.size(), expected, expected, error)) return false;
-            Value value = params[0];
-            if (function == "multi_if") {
-                if (!map_triple(value, params[1], params[2],
-                    [](const std::string& condition, const std::string& yes, const std::string& no) {
-                        return truthy(condition) ? yes : no;
-                    }, error)) return false;
-            } else {
-                if (!map_pair(value, params[1],
-                    [](const std::string& condition, const std::string& no) {
-                        return truthy(condition) ? condition : no;
-                    }, error)) return false;
-            }
             result = serialize(value);
             return true;
         }
@@ -697,7 +667,7 @@ bool apply_multi_value_function(
             return true;
         }
 
-        if (function == "extend" || function == "sextend") {
+        if (function == "extend") {
             if (!check_count(function, params.size(), 2, std::numeric_limits<std::size_t>::max(), error)) return false;
             Value value = params[0];
             if (!value.array) {
