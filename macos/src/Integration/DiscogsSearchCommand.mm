@@ -5,6 +5,7 @@
 #import "../Core/DiscogsTrackNormalizer.h"
 #import "../Core/DiscogsTrackMatcher.h"
 #import "../Core/DiscogsTagPreview.h"
+#import "DiscogsTitleFormatEvaluator.h"
 #import <Security/Security.h>
 
 #include <algorithm>
@@ -685,6 +686,7 @@ static NSMutableArray<DiscogsSearchWindowController *> *g_discogsSearchWindows =
 @end
 
 struct SelectedAudioFileMetadata {
+    metadb_handle_ptr handle;
     discogger::model::AudioTrackMetadata matching;
     std::string title;
     std::string artist;
@@ -1374,7 +1376,7 @@ static NSMutableArray<DiscogsTagMappingWindowController *> *g_discogsTagMappingW
     [content addSubview:heading];
 
     NSTextField *warning = [NSTextField labelWithString:
-        @"Formatting expressions are saved with your mapping but are not evaluated yet by the native macOS port. A selected Discogs source field is required for a generated preview value."];
+        @"Expressions use foobar2000's native Title Formatting engine. Common Discogger fields and array functions are supported; advanced stateful and cross-file functions are not yet implemented."];
     warning.frame = NSMakeRect(20, 578, 1080, 26);
     warning.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
     warning.textColor = [NSColor secondaryLabelColor];
@@ -2015,6 +2017,7 @@ ReadSelectedAudioMetadata(metadb_handle_list_cref selectedItems) {
         item->get_info(info);
 
         SelectedAudioFileMetadata file;
+        file.handle = item;
         file.matching.disc_number = SelectedMetadataValue(info, "DISCNUMBER");
         file.matching.track_number = SelectedMetadataValue(info, "TRACKNUMBER");
         file.title = SelectedMetadataValue(info, "TITLE");
@@ -2127,11 +2130,43 @@ static void FetchSelectedRelease(NSString *releaseID,
                                     existingByFile.push_back(file.existing_tags);
                                 }
 
+                                const discogger::model::TagExpressionEvaluator expressionEvaluator =
+                                    [&](const std::string& expression, std::size_t fileIndex,
+                                        std::vector<std::string>& values, std::string& evaluationError) {
+                                        if (fileIndex >= selectedFiles.size()) {
+                                            evaluationError = "The selected file index is out of range.";
+                                            return false;
+                                        }
+
+                                        const auto mapping = std::find_if(
+                                            confirmedMappings.begin(), confirmedMappings.end(),
+                                            [fileIndex](const discogger::model::TrackMapping& candidate) {
+                                                return candidate.file_index == fileIndex && candidate.enabled;
+                                            });
+                                        if (mapping == confirmedMappings.end() ||
+                                            mapping->disc_index >= normalized.discs.size()) {
+                                            evaluationError = "No confirmed Discogs track is assigned to this file.";
+                                            return false;
+                                        }
+
+                                        const auto& disc = normalized.discs[mapping->disc_index];
+                                        if (mapping->track_index >= disc.tracks.size()) {
+                                            evaluationError = "The confirmed track assignment is out of range.";
+                                            return false;
+                                        }
+
+                                        return evaluate_discogs_title_format_expression(
+                                            expression, selectedFiles[fileIndex].handle,
+                                            parsedRelease, disc, disc.tracks[mapping->track_index],
+                                            values, evaluationError);
+                                    };
+
                                 std::vector<discogger::model::TagPreviewRow> previewRows;
                                 std::string previewError;
                                 if (!discogger::model::build_tag_preview(
                                         parsedRelease, normalized, confirmedMappings,
-                                        existingByFile, savedMappings, previewRows, previewError)) {
+                                        existingByFile, savedMappings, previewRows, previewError,
+                                        expressionEvaluator)) {
                                     NSAlert *previewAlert = [[NSAlert alloc] init];
                                     previewAlert.alertStyle = NSAlertStyleWarning;
                                     previewAlert.messageText = @"Could not build tag preview";
