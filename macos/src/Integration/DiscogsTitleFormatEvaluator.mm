@@ -95,6 +95,8 @@ Values series_values(const Release& release, std::string_view property) {
     return result;
 }
 
+std::string encode_array(const Values& values);
+
 Values format_values(const Release& release, std::string_view property) {
     Values result;
     result.reserve(release.formats.size());
@@ -103,7 +105,7 @@ Values format_values(const Release& release, std::string_view property) {
         else if (property == "QUANTITY") result.push_back(format.quantity);
         else if (property == "TEXT") result.push_back(format.text);
         else if (property == "DESCRIPTIONS") {
-            result.insert(result.end(), format.descriptions.begin(), format.descriptions.end());
+            result.push_back(encode_array(format.descriptions));
         } else return {};
     }
     return result;
@@ -236,6 +238,36 @@ Values decode_array(std::string_view value) {
     return result;
 }
 
+
+std::size_t encoded_array_depth(std::string_view value) {
+    if (!is_encoded_array(value)) return 0;
+    const Values items = decode_array(value);
+    std::size_t childDepth = 0;
+    for (const auto& item : items) {
+        childDepth = std::max(childDepth, encoded_array_depth(item));
+    }
+    return childDepth + 1;
+}
+
+std::string join_one_array_depth(std::string_view value) {
+    if (!is_encoded_array(value)) return std::string(value);
+    std::string joined, error;
+    if (!discogger::format::apply_multi_value_function(
+            "join", {std::string(value)}, joined, error)) {
+        throw std::runtime_error(error.empty() ? "Could not join a Discogger array." : error);
+    }
+    return joined;
+}
+
+std::string join_all_array_depths(std::string value) {
+    while (is_encoded_array(value)) {
+        std::string joined = join_one_array_depth(value);
+        if (joined == value) break;
+        value = std::move(joined);
+    }
+    return value;
+}
+
 bool is_encoded_array(std::string_view value) {
     return value.size() >= 2 && value.front() == kArrayStart && value.back() == kArrayEnd;
 }
@@ -270,12 +302,28 @@ public:
         }
 
         std::string value;
-        if (depth != 0) {
-            // The native hook currently supports one-dimensional Discogger arrays.
-            // Preserve the wrapper depth for the built-in one-level mapping scripts.
-            value = encode_array(*resolved);
+        if (depth == 0) {
+            value = join_all_array_depths(encode_array(*resolved));
+        } else if (depth == 1) {
+            Values oneLevel = *resolved;
+            for (auto& item : oneLevel) {
+                if (is_encoded_array(item)) item = join_all_array_depths(std::move(item));
+            }
+            value = encode_array(oneLevel);
         } else {
-            value = join_values(*resolved, {}, ", ", false);
+            Values nested = *resolved;
+            for (auto& item : nested) {
+                const std::size_t requiredChildDepth = depth - 1;
+                while (encoded_array_depth(item) > requiredChildDepth) {
+                    const std::string reduced = join_one_array_depth(item);
+                    if (reduced == item) break;
+                    item = reduced;
+                }
+                while (encoded_array_depth(item) < requiredChildDepth) {
+                    item = encode_array({item});
+                }
+            }
+            value = encode_array(nested);
         }
 
         output->write(titleformat_inputtypes::unknown, value.data(), value.size());
