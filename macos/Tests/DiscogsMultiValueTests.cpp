@@ -1,6 +1,7 @@
 #include "DiscogsMultiValue.h"
 
 #include <cassert>
+#include <initializer_list>
 #include <iostream>
 #include <string>
 #include <vector>
