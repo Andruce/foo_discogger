@@ -1703,6 +1703,7 @@ static NSMutableArray<DiscogsTagPreviewWindowController *> *g_discogsTagPreviewW
 - (void)showWindow;
 - (BOOL)isWindowClosed;
 - (void)closeForComponentUnload;
+- (void)applyPressed:(id)sender;
 @end
 
 @implementation DiscogsTagPreviewWindowController {
@@ -1711,6 +1712,7 @@ static NSMutableArray<DiscogsTagPreviewWindowController *> *g_discogsTagPreviewW
     NSTextView *_summaryTextView;
     NSTextField *_statusLabel;
     NSButton *_closeButton;
+    NSButton *_applyButton;
     std::vector<SelectedAudioFileMetadata> _files;
     std::vector<discogger::model::TagPreviewRow> _rows;
     BOOL _windowClosed;
@@ -1744,7 +1746,7 @@ static NSMutableArray<DiscogsTagPreviewWindowController *> *g_discogsTagPreviewW
     NSView *content = _window.contentView;
 
     NSTextField *heading = [NSTextField labelWithString:
-        @"Read-only preview using your saved tag mappings. Formatting expressions are stored but not evaluated yet; no metadata will be changed by this window."];
+        @"Review the proposed values below. Nothing is written until you choose Write tags; supported Title Formatting expressions are evaluated during preview."];
     heading.frame = NSMakeRect(20, 685, 1200, 22);
     heading.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
     [content addSubview:heading];
@@ -1812,9 +1814,17 @@ static NSMutableArray<DiscogsTagPreviewWindowController *> *g_discogsTagPreviewW
         @"%lu preview rows · %lu additions · %lu updates · %lu existing values preserved · %lu unchanged",
         (unsigned long)_rows.size(), (unsigned long)addCount, (unsigned long)updateCount,
         (unsigned long)keepCount, (unsigned long)sameCount]];
-    _statusLabel.frame = NSMakeRect(20, 35, 965, 24);
+    _statusLabel.frame = NSMakeRect(20, 35, 900, 24);
     _statusLabel.autoresizingMask = NSViewWidthSizable | NSViewMaxYMargin;
     [content addSubview:_statusLabel];
+
+    _applyButton = [NSButton buttonWithTitle:@"Write tags..."
+                                       target:self
+                                       action:@selector(applyPressed:)];
+    _applyButton.frame = NSMakeRect(950, 29, 145, 32);
+    _applyButton.autoresizingMask = NSViewMinXMargin | NSViewMaxYMargin;
+    _applyButton.enabled = (addCount + updateCount) != 0;
+    [content addSubview:_applyButton];
 
     _closeButton = [NSButton buttonWithTitle:@"Close"
                                        target:self
@@ -1877,6 +1887,76 @@ static NSMutableArray<DiscogsTagPreviewWindowController *> *g_discogsTagPreviewW
     return cell;
 }
 
+- (void)applyPressed:(id)sender {
+    if (_componentShuttingDown || _windowClosed || _applyButton.enabled == NO) return;
+
+    discogger::model::TagWritePlan plan;
+    std::string planError;
+    if (!discogger::model::build_tag_write_plan(_rows, _files.size(), plan, planError)) {
+        NSAlert *alert = [[NSAlert alloc] init];
+        alert.alertStyle = NSAlertStyleWarning;
+        alert.messageText = @"Could not prepare tag writes";
+        alert.informativeText = [NSString stringWithUTF8String:planError.c_str()]
+            ?: @"The preview cannot be converted into a safe write plan.";
+        [alert addButtonWithTitle:@"OK"];
+        [alert runModal];
+        return;
+    }
+    if (plan.empty()) {
+        _statusLabel.stringValue = @"There are no Add or Update operations to write.";
+        _applyButton.enabled = NO;
+        return;
+    }
+
+    std::size_t addCount = 0;
+    std::size_t replaceCount = 0;
+    std::set<std::size_t> affectedFiles;
+    for (const auto& mutation : plan) {
+        if (mutation.action == discogger::model::TagWriteAction::add) ++addCount;
+        else if (mutation.action == discogger::model::TagWriteAction::replace) ++replaceCount;
+        affectedFiles.insert(mutation.file_index);
+    }
+
+    NSAlert *confirmation = [[NSAlert alloc] init];
+    confirmation.alertStyle = NSAlertStyleWarning;
+    confirmation.messageText = @"Write Discogs tags to the selected audio files?";
+    confirmation.informativeText = [NSString stringWithFormat:
+        @"This will modify tag metadata stored in %lu audio file(s).\n\n"
+         "%lu tag field(s) will be added. %lu existing field(s) will be replaced, including all their current values.\n\n"
+         "Discogger re-reads each file immediately before writing. If a destination tag has appeared or an existing value has changed since this preview, none of that file's proposed changes will be applied. Unsupported or unwritable files are reported by foobar2000.\n\n"
+         "The operation changes the audio files themselves, not just foobar2000's database.",
+        (unsigned long)affectedFiles.size(), (unsigned long)addCount, (unsigned long)replaceCount];
+    [confirmation addButtonWithTitle:@"Cancel"];
+    [confirmation addButtonWithTitle:@"Write tags"];
+    if ([confirmation runModal] != NSAlertSecondButtonReturn) return;
+
+    std::vector<metadb_handle_ptr> selectedHandles;
+    selectedHandles.reserve(_files.size());
+    for (const auto& file : _files) selectedHandles.push_back(file.handle);
+
+    std::string submitError;
+    if (!submit_discogs_tag_write_plan(
+            plan, selectedHandles, core_api::get_main_window(), submitError)) {
+        NSAlert *alert = [[NSAlert alloc] init];
+        alert.alertStyle = NSAlertStyleWarning;
+        alert.messageText = @"Could not submit tag writes";
+        alert.informativeText = [NSString stringWithUTF8String:submitError.c_str()]
+            ?: @"foobar2000 did not accept the tag-write operation.";
+        [alert addButtonWithTitle:@"OK"];
+        [alert runModal];
+        return;
+    }
+
+    _applyButton.enabled = NO;
+    _statusLabel.stringValue = [NSString stringWithFormat:
+        @"Submitted %lu additions and %lu replacements across %lu file(s) to foobar2000. Per-file validation and write results are handled by the tag writer.",
+        (unsigned long)addCount, (unsigned long)replaceCount,
+        (unsigned long)affectedFiles.size()];
+}
+
+- (void)closePressed:(id)sender {
+    [_window close];
+}
 - (void)closePressed:(id)sender {
     [_window close];
 }
@@ -1892,6 +1972,7 @@ static NSMutableArray<DiscogsTagPreviewWindowController *> *g_discogsTagPreviewW
     _tableView.delegate = nil;
     _tableView.dataSource = nil;
     _closeButton.target = nil;
+    _applyButton.target = nil;
 }
 
 - (void)closeForComponentUnload {
@@ -1911,6 +1992,7 @@ static NSMutableArray<DiscogsTagPreviewWindowController *> *g_discogsTagPreviewW
     _summaryTextView = nil;
     _statusLabel = nil;
     _closeButton = nil;
+    _applyButton = nil;
     _files.clear();
     _rows.clear();
     (void)keepAlive;
