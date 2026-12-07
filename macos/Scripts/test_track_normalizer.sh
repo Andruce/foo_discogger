@@ -36,9 +36,9 @@ clang++ \
   -I "$PROJECT_DIR/src/Core" \
   "$PROJECT_DIR/src/Core/DiscogsMultiValue.cpp" \
   "$PROJECT_DIR/Tests/DiscogsMultiValueTests.cpp" \
-  -o "$BUILD_DIR/DiscogsMultiValueTests"
-
+  -o 
 "$BUILD_DIR/DiscogsTrackNormalizerTests"
 "$BUILD_DIR/DiscogsTrackMatcherTests"
 "$BUILD_DIR/DiscogsTagPreviewTests"
+"$BUILD_DIR/DiscogsMultiValueTests"
 "$BUILD_DIR/DiscogsMultiValueTests"
