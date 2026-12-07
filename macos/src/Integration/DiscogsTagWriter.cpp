@@ -28,7 +28,7 @@ std::vector<std::string> read_tag_values(
     return values;
 }
 
-class DiscogsTagWriteFilter final : public file_info_filter {
+class DiscogsTagWriteFilter : public file_info_filter {
 public:
     explicit DiscogsTagWriteFilter(std::vector<FileWriteGroup> groups)
         : m_groups(std::move(groups)) {}
@@ -55,7 +55,7 @@ public:
                 const std::string message =
                     "Discogger refused to write '" + mutation.tag_name + "' in " +
                     location->get_path() + ": " + validationError;
-                throw foobar2000_io::exception_io_data(message.c_str());
+                pfc::throw_exception_with_message<foobar2000_io::exception_io_data>(message.c_str());
             }
         }
 
