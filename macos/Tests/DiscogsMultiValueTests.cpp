@@ -25,7 +25,14 @@ static std::string array(std::initializer_list<std::string> values) {
 
 static std::string run(const std::string& function, const std::vector<std::string>& params) {
     std::string result, error;
-    assert(apply_multi_value_function(function, params, result, error));
+    if (!apply_multi_value_function(function, params, result, error)) {
+        std::cerr << "Multi-value function failed: $" << function
+                  << " (" << params.size() << " parameter(s)): " << error << "\\n";
+        for (std::size_t i = 0; i < params.size(); ++i) {
+            std::cerr << "  parameter[" << i << "] size=" << params[i].size() << "\\n";
+        }
+        assert(false && "Multi-value function failed; see diagnostic above.");
+    }
     assert(error.empty());
     return result;
 }
