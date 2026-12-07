@@ -353,58 +353,11 @@ public:
         std::string result;
         bool handled = true;
 
-        if (function == "UNIQUE") {
-            if (count != 1) {
-                found = false;
-                return false;
-            }
-            if (!is_encoded_array(params[0])) {
-                result = params[0];
-            } else {
-                Values values = decode_array(params[0]);
-                Values unique;
-                for (const auto& value : values) {
-                    if (std::find(unique.begin(), unique.end(), value) == unique.end()) {
-                        unique.push_back(value);
-                    }
-                }
-                result = encode_array(unique);
-            }
-        } else if (function == "FIRST" || function == "LAST") {
-            if (count != 1) {
-                found = false;
-                return false;
-            }
-            const Values values = decode_array(params[0]);
-            if (!values.empty()) result = function == "FIRST" ? values.front() : values.back();
-        } else if (function == "ELEMENT") {
-            if (count != 2) {
-                found = false;
-                return false;
-            }
-            if (is_encoded_array(params[0])) {
-                const Values values = decode_array(params[0]);
-                try {
-                    const auto index = static_cast<std::size_t>(std::stoull(params[1]));
-                    if (index < values.size()) result = values[index];
-                } catch (...) {
-                    result.clear();
-                }
-            }
-        } else if (function == "LENGTH") {
-            if (count != 1) {
-                found = false;
-                return false;
-            }
-            result = std::to_string(is_encoded_array(params[0])
-                ? decode_array(params[0]).size() : 0);
-        } else {
-            std::string functionError;
-            handled = discogger::format::apply_multi_value_function(
-                function, params, result, functionError);
-            if (!handled && !functionError.empty()) {
-                throw std::runtime_error(functionError);
-            }
+        std::string functionError;
+        handled = discogger::format::apply_multi_value_function(
+            function, params, result, functionError);
+        if (!handled && !functionError.empty()) {
+            throw std::runtime_error(functionError);
         }
 
         if (!handled) {
