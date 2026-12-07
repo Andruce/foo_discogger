@@ -1233,7 +1233,7 @@ static NSString *TagPreviewActionTitle(
         case TagPreviewAction::update: return @"Update when applied";
         case TagPreviewAction::keep_existing:
             if (row.proposed_values.empty()) return @"Keep existing (no generated value)";
-            if (row.existing_values.empty()) return @"Skip (write disabled)";
+            if (row.existing_values.empty()) return @"Skip (update-only)";
             return @"Keep existing (updates disabled)";
         case TagPreviewAction::unchanged: return @"Unchanged";
     }
