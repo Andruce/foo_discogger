@@ -25,6 +25,7 @@ struct TagPreviewRow {
 // the current preview engine does not execute custom expressions.
 struct TagMappingDefinition {
     std::string tag_name;
+    std::string source_field;
     std::string format_expression;
     bool enable_write = true;
     bool enable_update = false;
