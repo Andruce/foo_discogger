@@ -139,6 +139,37 @@ int main() {
     assert(pendingExpression->proposed_values.empty());
     assert(pendingExpression->action == TagPreviewAction::keep_existing);
 
+    // The host evaluator supplies the actual Title Formatting result per file.
+    std::vector<std::size_t> evaluatedFiles;
+    std::vector<TagPreviewRow> evaluatedRows;
+    const TagExpressionEvaluator evaluator =
+        [&](const std::string& expression, std::size_t fileIndex,
+            std::vector<std::string>& values, std::string& evaluationError) {
+            assert(expression == "%title% - custom");
+            evaluatedFiles.push_back(fileIndex);
+            values = {fileIndex == 0 ? "Second - custom" : "First - custom"};
+            evaluationError.clear();
+            return true;
+        };
+    assert(build_tag_preview(release, normalized, mappings, {file0, file1},
+                             expressionMappings, evaluatedRows, error, evaluator));
+    const auto *evaluatedExpression = find_row(evaluatedRows, 0, "CUSTOM_EXPRESSION");
+    assert(evaluatedExpression != nullptr);
+    assert(evaluatedExpression->proposed_values == std::vector<std::string>{"Second - custom"});
+    assert(evaluatedExpression->action == TagPreviewAction::add);
+    assert(evaluatedFiles == std::vector<std::size_t>({0, 1}));
+
+    std::vector<TagPreviewRow> failedExpressionRows;
+    const TagExpressionEvaluator failingEvaluator =
+        [](const std::string&, std::size_t, std::vector<std::string>&, std::string& evaluationError) {
+            evaluationError = "invalid Title Formatting expression";
+            return false;
+        };
+    assert(!build_tag_preview(release, normalized, {mappings[0]}, {ExistingTagValues{}},
+                              expressionMappings, failedExpressionRows, error, failingEvaluator));
+    assert(error.find("CUSTOM_EXPRESSION") != std::string::npos);
+    assert(error.find("invalid Title Formatting expression") != std::string::npos);
+
     // A renamed destination can still be populated from its selected Discogs source field.
     auto renamedMappings = default_tag_mappings();
     for (auto& definition : renamedMappings) {
