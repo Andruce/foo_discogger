@@ -6,6 +6,7 @@
 #import "../Core/DiscogsTrackMatcher.h"
 #import "../Core/DiscogsTagPreview.h"
 #import "DiscogsTitleFormatEvaluator.h"
+#import "DiscogsTagWriter.h"
 #import <Security/Security.h>
 
 #include <algorithm>
@@ -1922,9 +1923,9 @@ static NSMutableArray<DiscogsTagPreviewWindowController *> *g_discogsTagPreviewW
     confirmation.messageText = @"Write Discogs tags to the selected audio files?";
     confirmation.informativeText = [NSString stringWithFormat:
         @"This will modify tag metadata stored in %lu audio file(s).\n\n"
-         "%lu tag field(s) will be added. %lu existing field(s) will be replaced, including all their current values.\n\n"
-         "Discogger re-reads each file immediately before writing. If a destination tag has appeared or an existing value has changed since this preview, none of that file's proposed changes will be applied. Unsupported or unwritable files are reported by foobar2000.\n\n"
-         "The operation changes the audio files themselves, not just foobar2000's database.",
+        @"%lu tag field(s) will be added. %lu existing field(s) will be replaced, including all their current values.\n\n"
+        @"Discogger re-reads each file immediately before writing. If a destination tag has appeared or an existing value has changed since this preview, none of that file's proposed changes will be applied. Unsupported or unwritable files are reported by foobar2000.\n\n"
+        @"The operation changes the audio files themselves, not just foobar2000's database.",
         (unsigned long)affectedFiles.size(), (unsigned long)addCount, (unsigned long)replaceCount];
     [confirmation addButtonWithTitle:@"Cancel"];
     [confirmation addButtonWithTitle:@"Write tags"];
