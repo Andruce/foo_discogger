@@ -115,6 +115,20 @@ int main() {
                              editableMappings, editableRows, error));
     assert(find_row(editableRows, 0, "TITLE") == nullptr);
 
+    // A renamed destination can still be populated from its selected Discogs source field.
+    auto renamedMappings = default_tag_mappings();
+    for (auto& definition : renamedMappings) {
+        if (definition.tag_name == "TITLE") definition.tag_name = "TRACK_TITLE";
+    }
+    ExistingTagValues renamedFile0{{"TRACK_TITLE", {"Local title"}}};
+    std::vector<TagPreviewRow> renamedRows;
+    assert(build_tag_preview(release, normalized, {mappings[0]}, {renamedFile0},
+                             renamedMappings, renamedRows, error));
+    const auto *renamedTitle = find_row(renamedRows, 0, "TRACK_TITLE");
+    assert(renamedTitle != nullptr);
+    assert(renamedTitle->proposed_values[0] == "Correct Discogs Title");
+    assert(renamedTitle->action == TagPreviewAction::keep_existing);
+
     const auto *album0 = find_row(rows, 0, "ALBUM");
     assert(album0 != nullptr && album0->action == TagPreviewAction::keep_existing);
 
