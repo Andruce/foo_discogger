@@ -11,29 +11,29 @@ namespace {
 
 std::vector<TagMappingDefinition> make_default_fields() {
     return {
-        {"ARTIST", "", true, false, true},
-        {"TITLE", "", true, false, true},
-        {"ALBUM", "", true, false, true},
-        {"DATE", "", true, false, true},
-        {"GENRE", "", true, false, true},
-        {"ALBUM ARTIST", "", true, false, true},
-        {"TRACKNUMBER", "", true, false, true},
-        {"TOTALTRACKS", "", true, false, true},
-        {"DISCNUMBER", "", true, false, true},
-        {"TOTALDISCS", "", true, false, true},
-        {"STYLE", "", true, false, true},
-        {"DISCOGS_LABEL", "", true, false, true},
-        {"DISCOGS_CATALOG", "", true, false, true},
-        {"DISCOGS_COUNTRY", "", true, false, true},
-        {"DISCOGS_RELEASE_ID", "", true, false, true},
-        {"DISCOGS_MASTER_RELEASE_ID", "", true, false, true},
-        {"DISCOGS_ARTIST_ID", "", true, false, true},
-        {"DISCOGS_LABEL_ID", "", true, false, true},
-        {"DISCOGS_RELEASED", "", true, false, true},
-        {"DISCOGS_RELEASE_YEAR", "", true, false, true},
-        {"DISCOGS_RELEASE_MONTH", "", true, false, true},
-        {"DISCOGS_RATING", "", true, true, true},
-        {"DISCOGS_VOTES", "", true, true, true}
+        {"ARTIST", "ARTIST", "", true, false, true},
+        {"TITLE", "TITLE", "", true, false, true},
+        {"ALBUM", "ALBUM", "", true, false, true},
+        {"DATE", "DATE", "", true, false, true},
+        {"GENRE", "GENRE", "", true, false, true},
+        {"ALBUM ARTIST", "ALBUM ARTIST", "", true, false, true},
+        {"TRACKNUMBER", "TRACKNUMBER", "", true, false, true},
+        {"TOTALTRACKS", "TOTALTRACKS", "", true, false, true},
+        {"DISCNUMBER", "DISCNUMBER", "", true, false, true},
+        {"TOTALDISCS", "TOTALDISCS", "", true, false, true},
+        {"STYLE", "STYLE", "", true, false, true},
+        {"DISCOGS_LABEL", "DISCOGS_LABEL", "", true, false, true},
+        {"DISCOGS_CATALOG", "DISCOGS_CATALOG", "", true, false, true},
+        {"DISCOGS_COUNTRY", "DISCOGS_COUNTRY", "", true, false, true},
+        {"DISCOGS_RELEASE_ID", "DISCOGS_RELEASE_ID", "", true, false, true},
+        {"DISCOGS_MASTER_RELEASE_ID", "DISCOGS_MASTER_RELEASE_ID", "", true, false, true},
+        {"DISCOGS_ARTIST_ID", "DISCOGS_ARTIST_ID", "", true, false, true},
+        {"DISCOGS_LABEL_ID", "DISCOGS_LABEL_ID", "", true, false, true},
+        {"DISCOGS_RELEASED", "DISCOGS_RELEASED", "", true, false, true},
+        {"DISCOGS_RELEASE_YEAR", "DISCOGS_RELEASE_YEAR", "", true, false, true},
+        {"DISCOGS_RELEASE_MONTH", "DISCOGS_RELEASE_MONTH", "", true, false, true},
+        {"DISCOGS_RATING", "DISCOGS_RATING", "", true, true, true},
+        {"DISCOGS_VOTES", "DISCOGS_VOTES", "", true, true, true}
     };
 }
 
@@ -98,7 +98,7 @@ std::vector<std::string> proposed_values(
     const Disc& disc,
     const NormalizedTrack& track,
     const TrackNormalizationResult& normalized) {
-    const std::string field = spec.tag_name;
+    const std::string field = spec.source_field;
 
     if (field == "ARTIST") return artist_names(track.artists);
     if (field == "TITLE") return track.title.empty()
