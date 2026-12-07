@@ -2,6 +2,7 @@
 
 #include "../Core/DiscogsReleaseModel.h"
 #include "../Core/DiscogsTrackNormalizer.h"
+#include "../Core/DiscogsTagPreview.h"
 #include "../fb2k_sdk.h"
 
 #include <string>
@@ -16,5 +17,6 @@ bool evaluate_discogs_title_format_expression(
     const discogger::model::TrackNormalizationResult& normalized,
     const discogger::model::Disc& disc,
     const discogger::model::NormalizedTrack& track,
+    const std::vector<discogger::model::ExistingTagValues>& selectedFileMetadata,
     std::vector<std::string>& values,
     std::string& error);
