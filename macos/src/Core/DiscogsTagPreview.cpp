@@ -1,6 +1,7 @@
 #include "DiscogsTagPreview.h"
 
 #include <algorithm>
+#include <cctype>
 #include <iomanip>
 #include <set>
 #include <sstream>
@@ -142,7 +143,18 @@ const std::vector<std::string>& existing_values_for(
     const std::string& tagName) {
     static const std::vector<std::string> empty;
     const auto found = existing.find(tagName);
-    return found != existing.end() ? found->second : empty;
+    if (found != existing.end()) return found->second;
+
+    std::string normalizedName = tagName;
+    std::transform(normalizedName.begin(), normalizedName.end(), normalizedName.begin(),
+        [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+    for (const auto& entry : existing) {
+        std::string candidate = entry.first;
+        std::transform(candidate.begin(), candidate.end(), candidate.begin(),
+            [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+        if (candidate == normalizedName) return entry.second;
+    }
+    return empty;
 }
 
 bool values_equal(const std::vector<std::string>& left,
