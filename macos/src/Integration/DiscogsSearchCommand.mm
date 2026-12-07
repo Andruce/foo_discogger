@@ -2132,6 +2132,7 @@ static void FetchSelectedRelease(NSString *releaseID,
 
                                 const discogger::model::TagExpressionEvaluator expressionEvaluator =
                                     [&](const std::string& expression, std::size_t fileIndex,
+                                        discogger::model::TagExpressionState& expressionState,
                                         std::vector<std::string>& values, std::string& evaluationError) {
                                         if (fileIndex >= selectedFiles.size()) {
                                             evaluationError = "The selected file index is out of range.";
@@ -2158,7 +2159,7 @@ static void FetchSelectedRelease(NSString *releaseID,
                                         return evaluate_discogs_title_format_expression(
                                             expression, selectedFiles[fileIndex].handle,
                                             parsedRelease, normalized, disc, disc.tracks[mapping->track_index],
-                                            existingByFile, values, evaluationError);
+                                            existingByFile, expressionState, values, evaluationError);
                                     };
 
                                 std::vector<discogger::model::TagPreviewRow> previewRows;
