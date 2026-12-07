@@ -175,7 +175,8 @@ bool build_tag_preview(
     const std::vector<ExistingTagValues>& existing_by_file,
     const std::vector<TagMappingDefinition>& tag_mappings,
     std::vector<TagPreviewRow>& output,
-    std::string& error) {
+    std::string& error,
+    const TagExpressionEvaluator& expression_evaluator) {
     output.clear();
 
     if (mappings.empty() || existing_by_file.empty() || mappings.size() != existing_by_file.size()) {
@@ -225,10 +226,23 @@ bool build_tag_preview(
 
             auto proposed = proposed_values(spec, release, disc, track, normalized);
             const auto& oldValues = existing_values_for(existing, spec.tag_name);
-            // Keep custom-expression mappings visible while native Title Formatting
-            // evaluation is pending, even though no proposed value can be generated yet.
-            const bool expressionPending = spec.source_field.empty() &&
-                                           !spec.format_expression.empty();
+
+            // A custom expression is evaluated only when no portable source field
+            // has been selected. The host integration supplies foobar2000's real
+            // Title Formatting compiler; portable tests can omit that callback.
+            const bool hasCustomExpression = spec.source_field.empty() &&
+                                             !spec.format_expression.empty();
+            const bool expressionPending = hasCustomExpression && !expression_evaluator;
+            if (hasCustomExpression && expression_evaluator) {
+                std::string expressionError;
+                if (!expression_evaluator(spec.format_expression, fileIndex,
+                                          proposed, expressionError)) {
+                    error = "Could not evaluate mapping '" + spec.tag_name + "'";
+                    if (!expressionError.empty()) error += ": " + expressionError;
+                    output.clear();
+                    return false;
+                }
+            }
             if (proposed.empty() && oldValues.empty() && !expressionPending) continue;
 
             TagPreviewRow row;
