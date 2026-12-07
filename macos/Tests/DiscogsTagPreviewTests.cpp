@@ -255,6 +255,78 @@ int main() {
     const auto *albumArtist0 = find_row(rows, 0, "ALBUM ARTIST");
     assert(albumArtist0 != nullptr && albumArtist0->proposed_values[0] == "Release Artist");
 
+    // The write plan contains only explicit Add/Update rows. It preserves
+    // multi-value ordering and carries the exact old-value snapshot.
+    std::vector<TagPreviewRow> writePreviewRows{
+        TagPreviewRow{0, "CUSTOM_MULTI", {}, {"first", "second"}, TagPreviewAction::add},
+        TagPreviewRow{0, "DISCOGS_RATING", {"3.0"}, {"4.5"}, TagPreviewAction::update},
+        TagPreviewRow{0, "TITLE", {"local title"}, {"Discogs title"}, TagPreviewAction::keep_existing},
+        TagPreviewRow{1, "DATE", {"2022"}, {"2022"}, TagPreviewAction::unchanged}
+    };
+    TagWritePlan writePlan;
+    assert(build_tag_write_plan(writePreviewRows, 2, writePlan, error));
+    assert(writePlan.size() == 2);
+    assert(writePlan[0].action == TagWriteAction::add);
+    assert(writePlan[0].tag_name == "CUSTOM_MULTI");
+    assert(writePlan[0].expected_existing_values.empty());
+    assert(writePlan[0].proposed_values == std::vector<std::string>({"first", "second"}));
+    assert(writePlan[1].action == TagWriteAction::replace);
+    assert(writePlan[1].expected_existing_values == std::vector<std::string>{"3.0"});
+    assert(writePlan[1].proposed_values == std::vector<std::string>{"4.5"});
+
+    ExistingTagValues freshBeforeWrite{
+        {"DISCOGS_RATING", {"3.0"}}
+    };
+    assert(validate_tag_write_precondition(writePlan[0], freshBeforeWrite, error));
+    assert(validate_tag_write_precondition(writePlan[1], freshBeforeWrite, error));
+
+    ExistingTagValues addBecameOccupied{
+        {"custom_multi", {"someone else's value"}},
+        {"DISCOGS_RATING", {"3.0"}}
+    };
+    assert(!validate_tag_write_precondition(writePlan[0], addBecameOccupied, error));
+    assert(error.find("appeared since preview") != std::string::npos);
+
+    ExistingTagValues updateBecameStale{
+        {"CUSTOM_MULTI", {}},
+        {"discogs_rating", {"3.5"}}
+    };
+    assert(!validate_tag_write_precondition(writePlan[1], updateBecameStale, error));
+    assert(error.find("changed since preview") != std::string::npos);
+
+    // Unsafe preview shapes are rejected rather than silently flattened,
+    // cleared, duplicated, or used to overwrite a newly populated field.
+    std::vector<TagPreviewRow> invalidWriteRows{
+        TagPreviewRow{0, "ADD_WITH_OLD_VALUE", {"old"}, {"new"}, TagPreviewAction::add}
+    };
+    assert(!build_tag_write_plan(invalidWriteRows, 1, writePlan, error));
+    assert(!error.empty());
+
+    invalidWriteRows = {
+        TagPreviewRow{0, "UPDATE_WITHOUT_OLD_VALUE", {}, {"new"}, TagPreviewAction::update}
+    };
+    assert(!build_tag_write_plan(invalidWriteRows, 1, writePlan, error));
+    assert(!error.empty());
+
+    invalidWriteRows = {
+        TagPreviewRow{0, "EMPTY_PROPOSAL", {}, {""}, TagPreviewAction::add}
+    };
+    assert(!build_tag_write_plan(invalidWriteRows, 1, writePlan, error));
+    assert(error.find("empty") != std::string::npos);
+
+    invalidWriteRows = {
+        TagPreviewRow{0, "DUPLICATE", {}, {"one"}, TagPreviewAction::add},
+        TagPreviewRow{0, "duplicate", {}, {"two"}, TagPreviewAction::add}
+    };
+    assert(!build_tag_write_plan(invalidWriteRows, 1, writePlan, error));
+    assert(error.find("multiple write operations") != std::string::npos);
+
+    invalidWriteRows = {
+        TagPreviewRow{1, "OUT_OF_RANGE", {}, {"new"}, TagPreviewAction::add}
+    };
+    assert(!build_tag_write_plan(invalidWriteRows, 1, writePlan, error));
+    assert(error.find("outside the current selection") != std::string::npos);
+
     // Duplicate target assignments must never yield a tag preview.
     const std::vector<TrackMapping> duplicateMappings = {
         TrackMapping{0, 0, 0, true},
