@@ -9,9 +9,18 @@ clang++ \
   -std=c++20 \
   -Wall -Wextra -pedantic \
   -I "$PROJECT_DIR/src/Core" \
+  "$PROJECT_DIR/src/Core/DiscogsCreditData.cpp" \
+  "$PROJECT_DIR/Tests/DiscogsCreditDataTests.cpp" \
+  -o "$BUILD_DIR/DiscogsCreditDataTests"
+
+clang++ \
+  -std=c++20 \
+  -Wall -Wextra -pedantic \
+  -I "$PROJECT_DIR/src/Core" \
   "$PROJECT_DIR/src/Core/DiscogsTrackNormalizer.cpp" \
   "$PROJECT_DIR/Tests/DiscogsTrackNormalizerTests.cpp" \
-  -o "$BUILD_DIR/DiscogsTrackNormalizerTests"
+  -o "$BUILD_DIR/DiscogsCreditDataTests"
+"$BUILD_DIR/DiscogsTrackNormalizerTests"
 
 clang++ \
   -std=c++20 \
