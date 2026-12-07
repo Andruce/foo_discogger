@@ -110,6 +110,7 @@ Values format_values(const Release& release, std::string_view property) {
 std::optional<Values> resolve_field(
     std::string_view field,
     const Release& release,
+    const discogger::model::TrackNormalizationResult& normalized,
     const Disc& disc,
     const NormalizedTrack& track) {
 
@@ -126,9 +127,8 @@ std::optional<Values> resolve_field(
         if (name == "NOTES") return one_value(release.notes);
         if (name == "BARCODE") return one_value(release.barcode);
         if (name == "WEIGHT") return one_value(release.estimated_weight);
-        if (name == "TOTAL_DISCS") return {std::to_string(release.format_quantity.empty()
-            ? 0 : disc.disc_number)};
-        if (name == "TOTAL_TRACKS") return {std::to_string(release.track_count())};
+        if (name == "TOTAL_DISCS") return {std::to_string(normalized.discs.size())};
+        if (name == "TOTAL_TRACKS") return {std::to_string(normalized.normalized_track_count)};
         if (name == "DISCOGS_USERS_HAVE") return one_value(release.members_have);
         if (name == "DISCOGS_USERS_WANT") return one_value(release.members_want);
         if (name == "DISCOGS_AVG_RATING") return one_value(release.average_rating);
@@ -257,9 +257,10 @@ std::string join_values(const Values& values, const Values& delimiters,
 
 class DiscogsTitleFormatHook final : public titleformat_hook {
 public:
-    DiscogsTitleFormatHook(const Release& release, const Disc& disc,
-                           const NormalizedTrack& track)
-        : m_release(release), m_disc(disc), m_track(track) {}
+    DiscogsTitleFormatHook(const Release& release,
+                           const discogger::model::TrackNormalizationResult& normalized,
+                           const Disc& disc, const NormalizedTrack& track)
+        : m_release(release), m_normalized(normalized), m_disc(disc), m_track(track) {}
 
     bool process_field(titleformat_text_out* output, const char* name,
                        t_size nameLength, bool& found) override {
@@ -276,7 +277,7 @@ public:
             ++depth;
         }
 
-        const auto resolved = resolve_field(upper_ascii(field), m_release, m_disc, m_track);
+        const auto resolved = resolve_field(upper_ascii(field), m_release, m_normalized, m_disc, m_track);
         if (!resolved.has_value()) {
             found = false;
             return false;
@@ -392,6 +393,7 @@ public:
 
 private:
     const Release& m_release;
+    const discogger::model::TrackNormalizationResult& m_normalized;
     const Disc& m_disc;
     const NormalizedTrack& m_track;
 };
@@ -428,7 +430,7 @@ bool evaluate_discogs_title_format_expression(
         file_info_impl fileInfo;
         file->get_info(fileInfo);
 
-        DiscogsTitleFormatHook hook(release, disc, track);
+        DiscogsTitleFormatHook hook(release, normalized, disc, track);
         pfc::string8 formatted;
         compiled->run_hook(file->get_location(), &fileInfo, &hook, formatted, nullptr);
 
