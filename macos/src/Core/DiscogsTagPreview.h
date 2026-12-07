@@ -11,12 +11,7 @@ namespace discogger::model {
 
 using ExistingTagValues = std::map<std::string, std::vector<std::string>>;
 
-enum class TagPreviewAction {
-    add,
-    update,
-    keep_existing,
-    unchanged
-};
+enum class TagPreviewAction { add, update, keep_existing, unchanged };
 
 struct TagPreviewRow {
     std::size_t file_index = 0;
@@ -26,10 +21,27 @@ struct TagPreviewRow {
     TagPreviewAction action = TagPreviewAction::unchanged;
 };
 
-// Builds a read-only preview for the common fields enabled by Discogger's
-// built-in Windows default mapping. Most fields are add-only; rating/votes
-// retain the original update-enabled behavior. Custom Title Formatting
-// expressions and user-defined mapping preferences are not interpreted here.
+// format_expression is reserved for the future native Title Formatting evaluator;
+// the current preview engine does not execute custom expressions.
+struct TagMappingDefinition {
+    std::string tag_name;
+    std::string format_expression;
+    bool enable_write = true;
+    bool enable_update = false;
+    bool builtin = true;
+};
+
+std::vector<TagMappingDefinition> default_tag_mappings();
+
+bool build_tag_preview(
+    const Release& release,
+    const TrackNormalizationResult& normalized,
+    const std::vector<TrackMapping>& mappings,
+    const std::vector<ExistingTagValues>& existing_by_file,
+    const std::vector<TagMappingDefinition>& tag_mappings,
+    std::vector<TagPreviewRow>& output,
+    std::string& error);
+
 bool build_default_tag_preview(
     const Release& release,
     const TrackNormalizationResult& normalized,
