@@ -46,6 +46,24 @@ int main() {
     assert(run("joinnames", {grouped, array({"&"})}) == array({"A & B", "C & D"}));
     assert(run("multi_wrap", {array({"A", "B"}), "["}) == array({"[A[", "[B["}));
 
+    assert(run("join", {array({"A", "B"})}) == "A, B");
+    assert(run("join", {array({"A", "B"}), ";"}) == "A;B");
+    assert(run("joinnames", {array({"Alice", "Bob", "Carol"}), array({",", "&"})}) ==
+           "Alice,Bob & Carol");
+    const std::string nestedJoinInput = array({array({"A", "B"}), array({"C", "D"})});
+    assert(run("join", {nestedJoinInput, array({";", ":"})}) ==
+           array({"A;B", "C:D"}));
+
+    assert(run("unique", {array({"A", "B", "A", "C", "B"})}) == array({"A", "B", "C"}));
+    assert(run("unique", {array({array({"A"}), array({"A"}), array({"B"})})}) ==
+           array({array({"A"}), array({"B"})}));
+    assert(run("first", {array({"first", "second"})}) == "first");
+    assert(run("last", {array({"first", "second"})}) == "second");
+    assert(run("element", {array({"zero", "one", "two"}), "1"}) == "one");
+    assert(run("element", {array({"zero", "one"}), "9"}) == "");
+    assert(run("length", {array({"zero", "one", "two"})}) == "3");
+    assert(run("length", {"scalar"}) == "0");
+
     assert(run("multi_if", {array({"1", "", "0"}), "yes", "no"}) ==
            array({"yes", "no", "no"}));
     assert(run("multi_if2", {array({"keep", "", "0"}), "fallback"}) ==
@@ -91,6 +109,8 @@ int main() {
     assert(run("multi_mod", {array({"5", "8"}), "3"}) == array({"2", "2"}));
     assert(run("multi_min", {array({"5", "1"}), "3"}) == array({"3", "1"}));
     assert(run("multi_max", {array({"5", "1"}), "3"}) == array({"5", "3"}));
+    assert(run("multi_min", {array({"05", "2.50"}), "4"}) == array({"4", "2.50"}));
+    assert(run("multi_max", {array({"05", "2.50"}), "4"}) == array({"05", "4"}));
     assert(run("multi_round", {array({"1.234", "-1.234"}), "2"}) ==
            array({"1.23", "-1.23"}));
 
@@ -123,6 +143,16 @@ int main() {
     assert(run("append", {array({"A", "B"}), "C"}) == array({"A", "B", "C"}));
     assert(run("append", {"A", "B", "C"}) == array({"A", "B", "C"}));
 
+    const std::string nestedAppendInput = array({array({"A"}), array({"B"})});
+    assert(run("extend", {nestedAppendInput, array({array({"C"}), array({"D"})})}) ==
+           array({array({"A", "C"}), array({"B", "D"})}));
+    assert(run("append", {nestedAppendInput, "X"}) ==
+           array({array({"A", "X"}), array({"B", "X"})}));
+    assert(run("append", {nestedAppendInput, array({"X", "Y"})}) ==
+           array({array({"A", "X"}), array({"B", "Y"})}));
+    assert(run("sappend", {nestedAppendInput, array({"C"})}) ==
+           array({array({"A"}), array({"B"}), array({"C"})}));
+
     const std::string deeplyNested = array({array({"A", array({"B"})}), "C"});
     assert(run("flatten", {deeplyNested}) == array({"A", "B", "C"}));
 
@@ -130,6 +160,12 @@ int main() {
     assert(!apply_multi_value_function("zip", {array({"A"}), array({"B", "C"})}, result, error));
     assert(!error.empty());
     assert(!apply_multi_value_function("multi_replace", {"text", "x"}, result, error));
+    assert(!error.empty());
+    assert(!apply_multi_value_function("multi_div", {"5", "0"}, result, error));
+    assert(!error.empty());
+    assert(!apply_multi_value_function("sum", {array({"1", "not-a-number"})}, result, error));
+    assert(!error.empty());
+    assert(!apply_multi_value_function("multi_greater", {"2.5", "2"}, result, error));
     assert(!error.empty());
 
     std::cout << "Discogs multi-value function tests passed.\n";
