@@ -2158,7 +2158,7 @@ static void FetchSelectedRelease(NSString *releaseID,
                                         return evaluate_discogs_title_format_expression(
                                             expression, selectedFiles[fileIndex].handle,
                                             parsedRelease, normalized, disc, disc.tracks[mapping->track_index],
-                                            values, evaluationError);
+                                            existingByFile, values, evaluationError);
                                     };
 
                                 std::vector<discogger::model::TagPreviewRow> previewRows;
