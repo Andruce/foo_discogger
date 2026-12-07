@@ -86,6 +86,35 @@ int main() {
     assert(title0->proposed_values[0] == "Correct Discogs Title");
     assert(title0->action == TagPreviewAction::keep_existing); // TITLE is add-only by default.
 
+    // A user mapping that enables updates for TITLE must change preview policy.
+    auto editableMappings = default_tag_mappings();
+    bool foundTitleMapping = false;
+    for (auto& definition : editableMappings) {
+        if (definition.tag_name == "TITLE") {
+            definition.enable_update = true;
+            foundTitleMapping = true;
+            break;
+        }
+    }
+    assert(foundTitleMapping);
+    std::vector<TagPreviewRow> editableRows;
+    assert(build_tag_preview(release, normalized, mappings, {file0, file1},
+                             editableMappings, editableRows, error));
+    const auto *editableTitle0 = find_row(editableRows, 0, "TITLE");
+    assert(editableTitle0 != nullptr);
+    assert(editableTitle0->action == TagPreviewAction::update);
+
+    // Disabled mappings are omitted from the preview altogether.
+    for (auto& definition : editableMappings) {
+        if (definition.tag_name == "TITLE") {
+            definition.enable_write = false;
+            definition.enable_update = false;
+        }
+    }
+    assert(build_tag_preview(release, normalized, mappings, {file0, file1},
+                             editableMappings, editableRows, error));
+    assert(find_row(editableRows, 0, "TITLE") == nullptr);
+
     const auto *album0 = find_row(rows, 0, "ALBUM");
     assert(album0 != nullptr && album0->action == TagPreviewAction::keep_existing);
 
