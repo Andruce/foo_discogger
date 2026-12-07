@@ -252,14 +252,18 @@ bool join_bottom_arrays(Value& value, const Value& delimiterValue,
     const bool hasNestedArray = std::any_of(value.items.begin(), value.items.end(),
         [](const Value& item) { return item.array; });
     if (hasNestedArray) {
-        if (delimiterValue.array && delimiterValue.items.size() != value.items.size()) {
-            error = "Join delimiter array width does not match the value being joined.";
+        // One delimiter is broadcast to every nested group; multiple delimiters
+        // are paired with groups by their outer index.
+        if (delimiterValue.array && delimiterValue.items.size() != 1 &&
+            delimiterValue.items.size() != value.items.size()) {
+            error = "Join delimiter array width must be one or match the outer array width.";
             return false;
         }
         for (std::size_t i = 0; i < value.items.size(); ++i) {
             if (!value.items[i].array) continue;
             const Value& nestedDelimiter = delimiterValue.array
-                ? delimiterValue.items[i] : delimiterValue;
+                ? delimiterValue.items[delimiterValue.items.size() == 1 ? 0 : i]
+                : delimiterValue;
             if (!join_bottom_arrays(value.items[i], nestedDelimiter, names, error)) return false;
         }
         return true;
