@@ -3,6 +3,7 @@
 #include "DiscogsTrackMatcher.h"
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -34,6 +35,15 @@ struct TagMappingDefinition {
 
 std::vector<TagMappingDefinition> default_tag_mappings();
 
+// The platform integration supplies an evaluator backed by foobar2000's
+// Title Formatting compiler. The portable preview engine remains independent
+// of the host SDK and can still run without an evaluator in unit tests.
+using TagExpressionEvaluator = std::function<bool(
+    const std::string& expression,
+    std::size_t file_index,
+    std::vector<std::string>& values,
+    std::string& error)>;
+
 bool build_tag_preview(
     const Release& release,
     const TrackNormalizationResult& normalized,
@@ -41,7 +51,8 @@ bool build_tag_preview(
     const std::vector<ExistingTagValues>& existing_by_file,
     const std::vector<TagMappingDefinition>& tag_mappings,
     std::vector<TagPreviewRow>& output,
-    std::string& error);
+    std::string& error,
+    const TagExpressionEvaluator& expression_evaluator = {});
 
 bool build_default_tag_preview(
     const Release& release,
