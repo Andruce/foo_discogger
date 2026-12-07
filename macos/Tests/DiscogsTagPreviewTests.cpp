@@ -144,9 +144,11 @@ int main() {
     std::vector<TagPreviewRow> evaluatedRows;
     const TagExpressionEvaluator evaluator =
         [&](const std::string& expression, std::size_t fileIndex,
-            std::vector<std::string>& values, std::string& evaluationError) {
+            TagExpressionState& state, std::vector<std::string>& values,
+            std::string& evaluationError) {
             assert(expression == "%title% - custom");
             evaluatedFiles.push_back(fileIndex);
+            state["seen"] = std::to_string(fileIndex);
             values = fileIndex == 0
                 ? std::vector<std::string>{"Second", "custom"}
                 : std::vector<std::string>{"First - custom"};
@@ -162,9 +164,39 @@ int main() {
     assert(evaluatedExpression->action == TagPreviewAction::add);
     assert(evaluatedFiles == std::vector<std::size_t>({0, 1}));
 
+    // Per-file Title Formatting state survives across mapping expressions,
+    // but values belonging to another selected file remain isolated.
+    const std::vector<TagMappingDefinition> stateMappings{
+        {"STATE_SET", "", "store", true, false, false},
+        {"STATE_GET", "", "retrieve", true, false, false}
+    };
+    std::vector<TagPreviewRow> stateRows;
+    const TagExpressionEvaluator stateEvaluator =
+        [](const std::string& expression, std::size_t fileIndex,
+           TagExpressionState& state, std::vector<std::string>& values,
+           std::string& evaluationError) {
+            if (expression == "store") {
+                state["file-index"] = std::to_string(fileIndex);
+                values = {"stored"};
+            } else {
+                const auto found = state.find("file-index");
+                assert(found != state.end());
+                values = {found->second};
+            }
+            evaluationError.clear();
+            return true;
+        };
+    assert(build_tag_preview(release, normalized, mappings, {file0, file1},
+                             stateMappings, stateRows, error, stateEvaluator));
+    assert(find_row(stateRows, 0, "STATE_GET")->proposed_values ==
+           std::vector<std::string>{"0"});
+    assert(find_row(stateRows, 1, "STATE_GET")->proposed_values ==
+           std::vector<std::string>{"1"});
+
     std::vector<TagPreviewRow> failedExpressionRows;
     const TagExpressionEvaluator failingEvaluator =
-        [](const std::string&, std::size_t, std::vector<std::string>&, std::string& evaluationError) {
+        [](const std::string&, std::size_t, TagExpressionState&,
+           std::vector<std::string>&, std::string& evaluationError) {
             evaluationError = "invalid Title Formatting expression";
             return false;
         };
