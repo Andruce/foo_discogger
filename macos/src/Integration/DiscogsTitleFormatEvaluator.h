@@ -18,5 +18,6 @@ bool evaluate_discogs_title_format_expression(
     const discogger::model::Disc& disc,
     const discogger::model::NormalizedTrack& track,
     const std::vector<discogger::model::ExistingTagValues>& selectedFileMetadata,
+    discogger::model::TagExpressionState& expressionState,
     std::vector<std::string>& values,
     std::string& error);
