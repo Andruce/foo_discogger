@@ -156,6 +156,22 @@ bool parse_size(std::string_view text, std::size_t& value) {
     }
 }
 
+bool parse_integer(std::string_view text, long long& value) {
+    try {
+        if (text.empty()) {
+            value = 0;
+            return true;
+        }
+        std::size_t used = 0;
+        const long long parsed = std::stoll(std::string(text), &used);
+        if (used != text.size()) return false;
+        value = parsed;
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
 bool parse_number(std::string_view text, double& value) {
     try {
         if (text.empty()) {
@@ -175,6 +191,20 @@ std::string number_string(double value) {
     std::ostringstream stream;
     stream << std::setprecision(15) << value;
     return stream.str();
+}
+
+std::size_t value_depth(const Value& value) {
+    if (!value.array) return 0;
+    std::size_t childDepth = 0;
+    for (const auto& item : value.items) {
+        childDepth = std::max(childDepth, value_depth(item));
+    }
+    return childDepth + 1;
+}
+
+bool is_flat_array(const Value& value) {
+    return value.array && std::none_of(value.items.begin(), value.items.end(),
+        [](const Value& item) { return item.array; });
 }
 
 Value flatten_value(const Value& input) {
@@ -395,6 +425,249 @@ bool apply_multi_value_function(
                     const std::string padding(width - text.size(), padText.front());
                     return right ? padding + text : text + padding;
                 }, error)) return false;
+            result = serialize(value);
+            return true;
+        }
+
+        if (function == "multi_add" || function == "multi_sub" ||
+            function == "multi_mul" || function == "multi_div" ||
+            function == "multi_divd" || function == "multi_mod" ||
+            function == "multi_min" || function == "multi_max") {
+            if (!check_count(function, params.size(), 2, std::numeric_limits<std::size_t>::max(), error)) return false;
+            Value value = params[0];
+            for (std::size_t i = 1; i < params.size(); ++i) {
+                if (!map_pair(value, params[i], [function](const std::string& leftText,
+                    const std::string& rightText) {
+                    if (function == "multi_div" || function == "multi_greater") {
+                        long long left = 0, right = 0;
+                        if (!parse_integer(leftText, left) || !parse_integer(rightText, right)) {
+                            throw std::invalid_argument("An integer multi-value operand is invalid.");
+                        }
+                        if (function == "multi_div") {
+                            if (right == 0) throw std::invalid_argument("$multi_div cannot divide by zero.");
+                            return std::to_string(left / right);
+                        }
+                        return left > right ? std::string("1") : std::string{};
+                    }
+                    double left = 0, right = 0;
+                    if (!parse_number(leftText, left) || !parse_number(rightText, right)) {
+                        throw std::invalid_argument("A numeric multi-value operand is invalid.");
+                    }
+                    if (function == "multi_add") return number_string(left + right);
+                    if (function == "multi_sub") return number_string(left - right);
+                    if (function == "multi_mul") return number_string(left * right);
+                    if (function == "multi_divd") {
+                        if (left == 0) return std::string("0");
+                        return number_string(right == 0 ? left : left / right);
+                    }
+                    if (function == "multi_mod") {
+                        if (right == 0) throw std::invalid_argument("$multi_mod cannot divide by zero.");
+                        return number_string(std::fmod(left, right));
+                    }
+                    if (function == "multi_min") return number_string(std::min(left, right));
+                    return number_string(std::max(left, right));
+                }, error)) return false;
+            }
+            result = serialize(value);
+            return true;
+        }
+
+        if (function == "multi_longest") {
+            if (!check_count(function, params.size(), 2, std::numeric_limits<std::size_t>::max(), error)) return false;
+            Value value = params[0];
+            for (std::size_t i = 1; i < params.size(); ++i) {
+                if (!map_pair(value, params[i], [](const std::string& left, const std::string& right) {
+                    return left.size() < right.size() ? right : left;
+                }, error)) return false;
+            }
+            result = serialize(value);
+            return true;
+        }
+
+        if (function == "multi_cut" || function == "multi_left" ||
+            function == "multi_right" || function == "multi_greater" ||
+            function == "multi_longer") {
+            if (!check_count(function, params.size(), 2, 2, error)) return false;
+            Value value = params[0];
+            if (!map_pair(value, params[1], [function](const std::string& text,
+                const std::string& argument) {
+                if (function == "multi_greater") {
+                    long long left = 0, right = 0;
+                    if (!parse_integer(text, left) || !parse_integer(argument, right)) {
+                        throw std::invalid_argument("$multi_greater requires integer operands.");
+                    }
+                    return left > right ? std::string("1") : std::string{};
+                }
+                if (function == "multi_longer") {
+                    // Preserve the Windows implementation's comparison direction:
+                    // it yields true when the left value is shorter than the argument.
+                    return text.size() < argument.size() ? std::string("1") : std::string{};
+                }
+                std::size_t requested = 0;
+                if (!parse_size(argument, requested)) {
+                    throw std::invalid_argument("$" + function + " requires a non-negative integer length.");
+                }
+                if (function == "multi_cut") {
+                    return requested < text.size() ? text.substr(0, requested) : text;
+                }
+                if (function == "multi_left") {
+                    return requested < text.size() ? text.substr(0, requested) : text;
+                }
+                return requested < text.size() ? text.substr(text.size() - requested) : text;
+            }, error)) return false;
+            result = serialize(value);
+            return true;
+        }
+
+        if (function == "multi_round") {
+            if (!check_count(function, params.size(), 2, 2, error)) return false;
+            Value value = params[0];
+            if (!map_pair(value, params[1], [](const std::string& text,
+                const std::string& digitsText) {
+                double number = 0;
+                long long digits = 0;
+                if (!parse_number(text, number) || !parse_integer(digitsText, digits)) {
+                    throw std::invalid_argument("$multi_round requires a numeric value and integer precision.");
+                }
+                if (number == 0) return text;
+                if (digits < -12 || digits > 12) {
+                    throw std::invalid_argument("$multi_round precision must be between -12 and 12.");
+                }
+                const double factor = std::pow(10.0, static_cast<double>(digits));
+                const double scaled = number * factor;
+                const double rounded = std::floor(scaled + (number > 0 ? 0.5 : -0.5)) / factor;
+                return number_string(rounded);
+            }, error)) return false;
+            result = serialize(value);
+            return true;
+        }
+
+        if (function == "multi_if" || function == "multi_if2") {
+            const std::size_t expected = function == "multi_if" ? 3 : 2;
+            if (!check_count(function, params.size(), expected, expected, error)) return false;
+            Value value = params[0];
+            if (function == "multi_if") {
+                if (!map_triple(value, params[1], params[2],
+                    [](const std::string& condition, const std::string& yes, const std::string& no) {
+                        return truthy(condition) ? yes : no;
+                    }, error)) return false;
+            } else {
+                if (!map_pair(value, params[1],
+                    [](const std::string& condition, const std::string& no) {
+                        return truthy(condition) ? condition : no;
+                    }, error)) return false;
+            }
+            result = serialize(value);
+            return true;
+        }
+
+        if (function == "multi_or" || function == "multi_and") {
+            if (!check_count(function, params.size(), 2, std::numeric_limits<std::size_t>::max(), error)) return false;
+            Value value = params[0];
+            for (std::size_t i = 1; i < params.size(); ++i) {
+                if (!map_pair(value, params[i], [function](const std::string& left, const std::string& right) {
+                    if (function == "multi_or") {
+                        if (truthy(left)) return left;
+                        return truthy(right) ? right : std::string{};
+                    }
+                    return truthy(left) && truthy(right) ? std::string("1") : std::string{};
+                }, error)) return false;
+            }
+            result = serialize(value);
+            return true;
+        }
+
+        if (function == "multi_not") {
+            if (!check_count(function, params.size(), 1, 1, error)) return false;
+            Value value = params[0];
+            map_leaves(value, [](const std::string& text) {
+                return truthy(text) ? std::string{} : std::string("1");
+            });
+            result = serialize(value);
+            return true;
+        }
+
+        if (function == "contains") {
+            if (!check_count(function, params.size(), 2, 2, error)) return false;
+            if (!is_flat_array(params[0]) ||
+                (params[1].array && !is_flat_array(params[1]))) {
+                error = "$contains requires flat array values.";
+                return false;
+            }
+            const Value& source = params[0];
+            auto containsValue = [&source](const Value& query) {
+                return std::any_of(source.items.begin(), source.items.end(),
+                    [&query](const Value& item) { return item.scalar == query.scalar; });
+            };
+            if (params[1].array) {
+                Value matches;
+                matches.array = true;
+                for (const auto& query : params[1].items) {
+                    matches.items.push_back(Value{false, containsValue(query) ? "1" : "", {}});
+                }
+                result = serialize(matches);
+            } else {
+                result = containsValue(params[1]) ? "1" : "";
+            }
+            return true;
+        }
+
+        if (function == "filter") {
+            if (!check_count(function, params.size(), 2, 2, error)) return false;
+            if (!is_flat_array(params[0]) ||
+                (params[1].array && !is_flat_array(params[1]))) {
+                error = "$filter requires flat array values.";
+                return false;
+            }
+            Value filtered;
+            filtered.array = true;
+            for (const auto& item : params[0].items) {
+                const bool remove = params[1].array
+                    ? std::any_of(params[1].items.begin(), params[1].items.end(),
+                        [&item](const Value& needle) { return item.scalar == needle.scalar; })
+                    : item.scalar == params[1].scalar;
+                if (!remove) filtered.items.push_back(item);
+            }
+            result = serialize(filtered);
+            return true;
+        }
+
+        if (function == "extend" || function == "sextend") {
+            if (!check_count(function, params.size(), 2, std::numeric_limits<std::size_t>::max(), error)) return false;
+            Value value = params[0];
+            if (!value.array) {
+                error = "$" + function + " requires an array as its first parameter.";
+                return false;
+            }
+            const std::size_t depth = value_depth(value);
+            for (std::size_t i = 1; i < params.size(); ++i) {
+                if (!params[i].array || value_depth(params[i]) != depth) {
+                    error = "$" + function + " requires arrays of matching depth.";
+                    return false;
+                }
+                value.items.insert(value.items.end(), params[i].items.begin(), params[i].items.end());
+            }
+            result = serialize(value);
+            return true;
+        }
+
+        if (function == "append" || function == "sappend") {
+            if (!check_count(function, params.size(), 2, std::numeric_limits<std::size_t>::max(), error)) return false;
+            Value value = params[0];
+            if (!value.array) {
+                Value wrapped;
+                wrapped.array = true;
+                wrapped.items.push_back(std::move(value));
+                value = std::move(wrapped);
+            }
+            const std::size_t depth = value_depth(value);
+            for (std::size_t i = 1; i < params.size(); ++i) {
+                if (value_depth(params[i]) + 1 != depth) {
+                    error = "$" + function + " requires appended values to be one array level shallower.";
+                    return false;
+                }
+                value.items.push_back(params[i]);
+            }
             result = serialize(value);
             return true;
         }
