@@ -10,7 +10,7 @@ A separate native track normalizer now converts those entries into discs and pla
 
 The selected-file matching flow now opens a native AppKit editor after release normalization. It displays each selected file's title/artist, DISCNUMBER/TRACKNUMBER values, and duration next to a selector for normalized Discogs tracks. Users can override or clear assignments and restore the initial suggestion. The editor rejects duplicate targets and requires every selected file to have a unique assignment before confirmation. Confirmation is deliberately review-only at this stage: the mapping is shown to the user but is not persisted or applied to file metadata.
 
-After a mapping is confirmed, a second AppKit window displays a read-only tag preview for the supported common fields from Discogger's built-in default mapping. It compares the selected files' current metadata values with proposed values generated from the release and mapped tracks, and shows the default action for each field. The initial supported set includes artist/title/album/date/genre, album artist, track/disc numbers, styles, label/catalog/country, Discogs IDs, release date/year/month, and rating/votes. It preserves the original distinction between add-only mappings and update-enabled rating/vote fields. Multi-value metadata is retained as arrays, and joined artist names respect Discogs join phrases. Custom Title Formatting expressions, user-configurable mapping preferences, mapping persistence, and metadata writes are not implemented by this preview.
+After a mapping is confirmed, a native AppKit tag-mapping editor opens before preview. The editor supports destination tag names, selection of one of the currently supported Discogs source fields, independent write-if-blank and update-existing permissions, adding/removing mappings, restoring defaults, and saving settings in macOS user defaults. A separate context-menu command opens the editor directly. The preview engine is now driven by these saved mapping definitions, so changing a destination tag name or update policy changes the preview behavior. Existing metadata is snapshotted across all tag names, including user-defined destinations, and field lookup is case-insensitive. Multi-value metadata is retained as arrays, and joined artist names respect Discogs join phrases. Formatting expressions can be entered and saved but are deliberately not executed yet; custom expressions without a selected supported source therefore have no generated proposed value. The preview remains read-only and metadata writing is still outstanding.
 
 ### Implemented in the first functional slice
 
@@ -69,8 +69,11 @@ These files currently include `stdafx.h` or use foobar2000 SDK interfaces. Each 
 - [x] Implement a platform-independent matching engine for duration matching, DISCNUMBER/TRACKNUMBER matching, strategy conflicts, and sequential-assumption fallback.
 - [x] Connect selected foobar2000 file metadata and durations to the matching engine and preview proposed mappings with diagnostics.
 - [x] Add an AppKit editor for editable per-file manual mappings, duplicate-target prevention, and reset-to-suggestion. Accepted mappings are currently review-only and are not yet persisted.
-- [x] Add a read-only preview for supported common built-in tag fields, including existing/proposed multivalue data and the default add/update/keep/unchanged policy.
-- [ ] Port the full tag-mapping editor, custom Title Formatting execution, preferences, and complete multivalue formatting.
+- [x] Add a read-only preview for supported Discogs source fields, existing/proposed multivalue data, and configurable add/update/keep/unchanged policy.
+- [x] Add a native AppKit mapping editor for destination tag names, supported source-field selection, independent write/update flags, add/remove/default controls, and persistent macOS user-default settings.
+- [x] Include existing metadata for arbitrary tag names in the preview snapshot.
+- [ ] Implement the native Title Formatting evaluator and the Discogger-specific array/formatting functions; expressions are currently stored only.
+- [ ] Expand the native source-field set to cover every built-in Windows mapping.
 - [ ] Add foobar2000 metadata write/update integration.
 
 ### Phase D — macOS integration and AppKit interface
