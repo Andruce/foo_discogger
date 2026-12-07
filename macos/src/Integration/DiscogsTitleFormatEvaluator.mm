@@ -240,27 +240,6 @@ bool is_encoded_array(std::string_view value) {
     return value.size() >= 2 && value.front() == kArrayStart && value.back() == kArrayEnd;
 }
 
-std::string join_values(const Values& values, const Values& delimiters,
-                        std::string_view fallback, bool names) {
-    std::string result;
-    bool first = true;
-    for (std::size_t i = 0; i < values.size(); ++i) {
-        if (values[i].empty()) continue;
-        if (!first) {
-            std::string delimiter(fallback);
-            if (!delimiters.empty()) {
-                const std::size_t delimiterIndex = names ? i - 1 : (delimiters.size() % i);
-                delimiter = delimiters[delimiterIndex % delimiters.size()];
-            }
-            if (names && delimiter != ",") result += " ";
-            result += delimiter;
-            if (names && delimiter != ",") result += " ";
-        }
-        result += values[i];
-        first = false;
-    }
-    return result;
-}
 
 class DiscogsTitleFormatHook final : public titleformat_hook {
 public:
@@ -326,21 +305,7 @@ public:
         std::string result;
         bool handled = true;
 
-        if (function == "JOIN" || function == "JOINNAMES") {
-            if (count == 0 || count > 2 ||
-                (function == "JOINNAMES" && count != 2)) {
-                found = false;
-                return false;
-            }
-            if (!is_encoded_array(params[0])) {
-                result = params[0];
-            } else {
-                const Values values = decode_array(params[0]);
-                Values delimiters;
-                if (count == 2) delimiters = decode_array(params[1]);
-                result = join_values(values, delimiters, ", ", function == "JOINNAMES");
-            }
-        } else if (function == "UNIQUE") {
+        if (function == "UNIQUE") {
             if (count != 1) {
                 found = false;
                 return false;
