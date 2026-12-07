@@ -1442,7 +1442,7 @@ static NSMutableArray<DiscogsTagMappingWindowController *> *g_discogsTagMappingW
     [content addSubview:_cancelButton];
 
     _saveButton = [NSButton buttonWithTitle:@"Save and preview" target:self action:@selector(savePressed:)];
-    _saveButton.frame = NSMakeRect(990, 18, 110, 30);
+    _saveButton.frame = NSMakeRect(970, 18, 130, 30);
     _saveButton.autoresizingMask = NSViewMinXMargin | NSViewMaxYMargin;
     _saveButton.keyEquivalent = @"\r";
     [content addSubview:_saveButton];
@@ -1508,7 +1508,7 @@ static NSMutableArray<DiscogsTagMappingWindowController *> *g_discogsTagMappingW
         NSButton *checkbox = [NSButton buttonWithTitle:@"" target:self
                                                 action:(isWrite ? @selector(writeFlagChanged:)
                                                                 : @selector(updateFlagChanged:))];
-        [checkbox setButtonType:NSSwitchButton];
+        [checkbox setButtonType:NSButtonTypeSwitch];
         checkbox.state = (isWrite ? mapping.enable_write : mapping.enable_update)
             ? NSControlStateValueOn : NSControlStateValueOff;
         checkbox.tag = row;
