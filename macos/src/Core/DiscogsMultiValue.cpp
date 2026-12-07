@@ -892,7 +892,8 @@ bool apply_multi_value_function(
                 bool allTruthy = true;
                 for (const auto& item : array.items) {
                     if (item.array) continue;
-                    if (!item.scalar.empty()) anyNonEmpty = true;
+                    if (item.scalar.empty()) continue;
+                    anyNonEmpty = true;
                     if (truthy(item.scalar)) ++trueCount;
                     allTruthy = allTruthy && truthy(item.scalar);
                     double numeric = 0;
