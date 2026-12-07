@@ -1958,9 +1958,6 @@ static NSMutableArray<DiscogsTagPreviewWindowController *> *g_discogsTagPreviewW
 - (void)closePressed:(id)sender {
     [_window close];
 }
-- (void)closePressed:(id)sender {
-    [_window close];
-}
 
 - (BOOL)isWindowClosed {
     return _windowClosed;
