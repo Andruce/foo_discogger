@@ -234,23 +234,28 @@ Values decode_array(std::string_view value) {
     return result;
 }
 
+bool is_encoded_array(std::string_view value) {
+    return value.size() >= 2 && value.front() == kArrayStart && value.back() == kArrayEnd;
+}
+
 std::string join_values(const Values& values, const Values& delimiters,
                         std::string_view fallback, bool names) {
     std::string result;
     bool first = true;
-    std::size_t previousIndex = 0;
     for (std::size_t i = 0; i < values.size(); ++i) {
         if (values[i].empty()) continue;
         if (!first) {
             std::string delimiter(fallback);
-            if (!delimiters.empty()) delimiter = delimiters[previousIndex % delimiters.size()];
+            if (!delimiters.empty()) {
+                const std::size_t delimiterIndex = names ? i - 1 : (delimiters.size() % i);
+                delimiter = delimiters[delimiterIndex % delimiters.size()];
+            }
             if (names && delimiter != ",") result += " ";
             result += delimiter;
             if (names && delimiter != ",") result += " ";
         }
         result += values[i];
         first = false;
-        previousIndex = i;
     }
     return result;
 }
@@ -320,27 +325,36 @@ public:
         bool handled = true;
 
         if (function == "JOIN" || function == "JOINNAMES") {
-            if (count == 0 || count > 2) {
+            if (count == 0 || count > 2 ||
+                (function == "JOINNAMES" && count != 2)) {
                 found = false;
                 return false;
             }
-            const Values values = decode_array(params[0]);
-            Values delimiters;
-            if (count == 2) delimiters = decode_array(params[1]);
-            result = join_values(values, delimiters, ", ", function == "JOINNAMES");
+            if (!is_encoded_array(params[0])) {
+                result = params[0];
+            } else {
+                const Values values = decode_array(params[0]);
+                Values delimiters;
+                if (count == 2) delimiters = decode_array(params[1]);
+                result = join_values(values, delimiters, ", ", function == "JOINNAMES");
+            }
         } else if (function == "UNIQUE") {
             if (count != 1) {
                 found = false;
                 return false;
             }
-            Values values = decode_array(params[0]);
-            Values unique;
-            for (const auto& value : values) {
-                if (std::find(unique.begin(), unique.end(), value) == unique.end()) {
-                    unique.push_back(value);
+            if (!is_encoded_array(params[0])) {
+                result = params[0];
+            } else {
+                Values values = decode_array(params[0]);
+                Values unique;
+                for (const auto& value : values) {
+                    if (std::find(unique.begin(), unique.end(), value) == unique.end()) {
+                        unique.push_back(value);
+                    }
                 }
+                result = encode_array(unique);
             }
-            result = encode_array(unique);
         } else if (function == "FIRST" || function == "LAST") {
             if (count != 1) {
                 found = false;
@@ -353,30 +367,41 @@ public:
                 found = false;
                 return false;
             }
-            const Values values = decode_array(params[0]);
-            try {
-                const auto index = static_cast<std::size_t>(std::stoull(params[1]));
-                if (index < values.size()) result = values[index];
-            } catch (...) {
-                result.clear();
+            if (is_encoded_array(params[0])) {
+                const Values values = decode_array(params[0]);
+                try {
+                    const auto index = static_cast<std::size_t>(std::stoull(params[1]));
+                    if (index < values.size()) result = values[index];
+                } catch (...) {
+                    result.clear();
+                }
             }
         } else if (function == "LENGTH") {
             if (count != 1) {
                 found = false;
                 return false;
             }
-            result = std::to_string(decode_array(params[0]).size());
+            result = std::to_string(is_encoded_array(params[0])
+                ? decode_array(params[0]).size() : 0);
         } else if (function == "FLATTEN") {
             if (count != 1) {
                 found = false;
                 return false;
             }
-            Values flattened;
-            for (const auto& item : decode_array(params[0])) {
-                Values nested = decode_array(item);
-                flattened.insert(flattened.end(), nested.begin(), nested.end());
+            if (!is_encoded_array(params[0])) {
+                result = params[0];
+            } else {
+                Values flattened;
+                for (const auto& item : decode_array(params[0])) {
+                    if (is_encoded_array(item)) {
+                        Values nested = decode_array(item);
+                        flattened.insert(flattened.end(), nested.begin(), nested.end());
+                    } else {
+                        flattened.push_back(item);
+                    }
+                }
+                result = encode_array(flattened);
             }
-            result = encode_array(flattened);
         } else {
             handled = false;
         }
