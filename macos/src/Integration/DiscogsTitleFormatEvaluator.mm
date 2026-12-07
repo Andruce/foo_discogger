@@ -296,12 +296,14 @@ bool is_encoded_array(std::string_view value) {
 
 class DiscogsTitleFormatHook final : public titleformat_hook {
 public:
-    DiscogsTitleFormatHook(const file_info& fileInfo,
-                           const Release& release,
-                           const discogger::model::TrackNormalizationResult& normalized,
-                           const Disc& disc, const NormalizedTrack& track)
-        : m_fileInfo(fileInfo), m_release(release), m_normalized(normalized),
-          m_disc(disc), m_track(track) {}
+    DiscogsTitleFormatHook(
+        const file_info& fileInfo,
+        const std::vector<discogger::model::ExistingTagValues>& selectedFileMetadata,
+        const Release& release,
+        const discogger::model::TrackNormalizationResult& normalized,
+        const Disc& disc, const NormalizedTrack& track)
+        : m_fileInfo(fileInfo), m_selectedFileMetadata(selectedFileMetadata),
+          m_release(release), m_normalized(normalized), m_disc(disc), m_track(track) {}
 
     bool process_field(titleformat_text_out* output, const char* name,
                        t_size nameLength, bool& found) override {
@@ -376,20 +378,43 @@ public:
         std::string result;
         bool handled = true;
 
-        if (function == "MULTI_META") {
+        if (function == "MULTI_META" || function == "MULTI_META_FILES") {
             if (count != 1) {
                 found = false;
                 return false;
             }
             const std::string& fieldName = params[0];
-            Values metadata;
-            const t_size metadataCount = m_fileInfo.meta_get_count_by_name(fieldName.c_str());
-            metadata.reserve(metadataCount);
-            for (t_size i = 0; i < metadataCount; ++i) {
-                const char* value = m_fileInfo.meta_get(fieldName.c_str(), i);
-                metadata.emplace_back(value != nullptr ? value : "");
+            if (function == "MULTI_META") {
+                Values metadata;
+                const t_size metadataCount = m_fileInfo.meta_get_count_by_name(fieldName.c_str());
+                metadata.reserve(metadataCount);
+                for (t_size i = 0; i < metadataCount; ++i) {
+                    const char* value = m_fileInfo.meta_get(fieldName.c_str(), i);
+                    metadata.emplace_back(value != nullptr ? value : "");
+                }
+                result = encode_array(metadata);
+            } else {
+                Values perFile;
+                perFile.reserve(m_selectedFileMetadata.size());
+                const std::string normalizedFieldName = upper_ascii(fieldName);
+                for (const auto& metadataByName : m_selectedFileMetadata) {
+                    const std::vector<std::string>* valuesForField = nullptr;
+                    const auto exact = metadataByName.find(fieldName);
+                    if (exact != metadataByName.end()) {
+                        valuesForField = &exact->second;
+                    } else {
+                        for (const auto& [name, values] : metadataByName) {
+                            if (upper_ascii(name) == normalizedFieldName) {
+                                valuesForField = &values;
+                                break;
+                            }
+                        }
+                    }
+                    perFile.push_back(encode_array(
+                        valuesForField != nullptr ? *valuesForField : Values{}));
+                }
+                result = encode_array(perFile);
             }
-            result = encode_array(metadata);
         } else {
             std::string functionError;
             handled = discogger::format::apply_multi_value_function(
@@ -411,6 +436,7 @@ public:
 
 private:
     const file_info& m_fileInfo;
+    const std::vector<discogger::model::ExistingTagValues>& m_selectedFileMetadata;
     const Release& m_release;
     const discogger::model::TrackNormalizationResult& m_normalized;
     const Disc& m_disc;
@@ -426,6 +452,7 @@ bool evaluate_discogs_title_format_expression(
     const discogger::model::TrackNormalizationResult& normalized,
     const discogger::model::Disc& disc,
     const discogger::model::NormalizedTrack& track,
+    const std::vector<discogger::model::ExistingTagValues>& selectedFileMetadata,
     std::vector<std::string>& values,
     std::string& error) {
     values.clear();
@@ -450,7 +477,8 @@ bool evaluate_discogs_title_format_expression(
         file_info_impl fileInfo;
         file->get_info(fileInfo);
 
-        DiscogsTitleFormatHook hook(fileInfo, release, normalized, disc, track);
+        DiscogsTitleFormatHook hook(
+            fileInfo, selectedFileMetadata, release, normalized, disc, track);
         pfc::string8 formatted;
         compiled->run_hook(file->get_location(), &fileInfo, &hook, formatted, nullptr);
 
