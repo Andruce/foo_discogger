@@ -40,6 +40,18 @@ int main() {
            array({"A1", "2", "C3"}));
     assert(run("multi_wrap", {array({"A", "B"}), "["}) == array({"[A[", "[B["}));
 
+    assert(run("multi_if", {array({"1", "", "0"}), "yes", "no"}) ==
+           array({"yes", "no", "no"}));
+    assert(run("multi_if2", {array({"keep", "", "0"}), "fallback"}) ==
+           array({"keep", "fallback", "fallback"}));
+    assert(run("multi_greater", {array({"2", "1", "0"}), "1"}) ==
+           array({"1", "", ""}));
+    assert(run("sextend", {array({"A", "B"}), array({"C"})}) ==
+           array({"A", "B", "C"}));
+    assert(run("sextend", {array({array({"A"}), array({"B"})}),
+                            array({array({"C"})})}) ==
+           array({array({"A"}), array({"B"}), array({"C"})}));
+
     assert(run("split", {"CD;LP;12-inch", ";"}) == array({"CD", "LP", "12-inch"}));
     assert(run("array", {"A", array({"B", "C"}), "D"}) ==
            array({"A", array({"B", "C"}), "D"}));
