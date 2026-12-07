@@ -2,6 +2,13 @@
 
 foo_discogger is a component for [foobar2000](http://www.foobar2000.org/) that allows you to tag your music with information pulled from the [Discogs](http://www.discogs.com) database. foo_discogger aims to expose all information from the Discogs database and to be highly customizable by allowing users to write tags based on formatting strings.
 
+# Native macOS port status
+
+The `port/macos-arm64` branch is an in-progress native Apple Silicon port. It currently provides native Discogs search/release lookup, track matching, an editable tag-mapping window, and a read-only metadata preview. Mapping destination tags, supported Discogs source fields, and write/update permissions are saved in macOS user defaults. Formatting expressions can be entered and saved, but the native port does not evaluate them yet. Metadata writing is not implemented; the preview never changes files.
+
+The Windows implementation and its full Title Formatting behavior remain separate and are not replaced by this partial native implementation.
+
+
 ## Use Case
 
 Discogs is based on the following principles, which are reflected in foo_discogger:
