@@ -178,6 +178,24 @@ bool contains_only_nonblank_values(const std::vector<std::string>& values) {
     return true;
 }
 
+bool is_discogs_id_tag(std::string tagName) {
+    std::transform(tagName.begin(), tagName.end(), tagName.begin(),
+        [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+    return tagName == "DISCOGS_RELEASE_ID" ||
+           tagName == "DISCOGS_MASTER_RELEASE_ID" ||
+           tagName == "DISCOGS_ARTIST_ID" ||
+           tagName == "DISCOGS_LABEL_ID";
+}
+
+bool contains_only_decimal_ids(const std::vector<std::string>& values) {
+    if (values.empty()) return false;
+    return std::all_of(values.begin(), values.end(), [](const std::string& value) {
+        return !value.empty() &&
+            std::all_of(value.begin(), value.end(),
+                [](unsigned char ch) { return ch >= '0' && ch <= '9'; });
+    });
+}
+
 } // namespace
 
 std::vector<TagMappingDefinition> default_tag_mappings() {
@@ -331,6 +349,11 @@ bool build_tag_write_plan(
 
         if (!contains_only_nonblank_values(row.proposed_values)) {
             error = "A proposed tag value is empty; empty proposals are never written.";
+            return false;
+        }
+        if (is_discogs_id_tag(row.tag_name) &&
+            !contains_only_decimal_ids(row.proposed_values)) {
+            error = "Discogs ID fields must contain decimal digits only.";
             return false;
         }
 
