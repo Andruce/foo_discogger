@@ -1,0 +1,78 @@
+#include "DiscogsMultiValue.h"
+
+#include <cassert>
+#include <iostream>
+#include <string>
+#include <vector>
+
+using discogger::format::apply_multi_value_function;
+using discogger::format::kArrayEnd;
+using discogger::format::kArraySeparator;
+using discogger::format::kArrayStart;
+
+static std::string array(std::initializer_list<std::string> values) {
+    std::string result(1, kArrayStart);
+    bool first = true;
+    for (const auto& value : values) {
+        if (!first) result.push_back(kArraySeparator);
+        result += value;
+        first = false;
+    }
+    result.push_back(kArrayEnd);
+    return result;
+}
+
+static std::string nested_array(std::initializer_list<std::string> values) {
+    return array(values);
+}
+
+static std::string run(const std::string& function, const std::vector<std::string>& params) {
+    std::string result, error;
+    assert(apply_multi_value_function(function, params, result, error));
+    assert(error.empty());
+    return result;
+}
+
+int main() {
+    const std::string artists = array({" Alice ", "Bob  ", " Carol"});
+    assert(run("multi_trim", {artists}) == array({"Alice", "Bob", "Carol"}));
+
+    assert(run("zip", {array({"A", "", "C"}), array({"1", "2", "3"})}) ==
+           array({"A1", "", "C3"}));
+    assert(run("zip2", {array({"A", "", "C"}), array({"1", "2", "3"})}) ==
+           array({"A1", "2", "C3"}));
+    assert(run("multi_wrap", {array({"A", "B"}), "["}) == array({"[A[", "[B["}));
+
+    assert(run("split", {"CD;LP;12-inch", ";"}) == array({"CD", "LP", "12-inch"}));
+    assert(run("array", {"A", array({"B", "C"}), "D"}) ==
+           array({"A", array({"B", "C"}), "D"}));
+    assert(run("arrayn", {"track", "3"}) == array({"track", "track", "track"}));
+
+    assert(run("multi_replace", {artists, " ", "_"}) ==
+           array({"_Alice_", "Bob__", "_Carol"}));
+    assert(run("multi_replace_exp", {array({"Track 01", "Track 02"}), "[0-9]+", "x"}) ==
+           array({"Track x", "Track x"}));
+    assert(run("multi_search_exp", {array({"CD 1", "LP"}), "^[A-Z]+ [0-9]+$"}) ==
+           array({"1", ""}));
+    assert(run("multi_strcmp", {array({"yes", "no"}), "yes"}) == array({"1", ""}));
+    assert(run("multi_istrcmp", {array({"JAZZ", "rock"}), "jazz"}) == array({"1", ""}));
+    assert(run("multi_strstr", {array({"Jazz-Rock", "Ambient"}), "Rock"}) == array({"1", ""}));
+    assert(run("multi_len", {array({"Jazz", "Ambient"})}) == array({"4", "7"}));
+
+    assert(run("any", {array({"", "0", "1"})}) == "1");
+    assert(run("all", {array({"1", "yes"})}) == "1");
+    assert(run("count", {array({"", "0", "1", "yes"})}) == "2");
+    assert(run("sum", {array({"1.25", "2.75", ""})}) == "4");
+
+    const std::string deeplyNested = array({array({"A", array({"B"})}), "C"});
+    assert(run("flatten", {deeplyNested}) == array({"A", "B", "C"}));
+
+    std::string error, result;
+    assert(!apply_multi_value_function("zip", {array({"A"}), array({"B", "C"})}, result, error));
+    assert(!error.empty());
+    assert(!apply_multi_value_function("multi_replace", {"text", "x"}, result, error));
+    assert(!error.empty());
+
+    std::cout << "Discogs multi-value function tests passed.\n";
+    return 0;
+}
