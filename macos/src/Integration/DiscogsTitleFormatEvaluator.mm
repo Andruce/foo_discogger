@@ -127,8 +127,8 @@ std::optional<Values> resolve_field(
         if (name == "NOTES") return one_value(release.notes);
         if (name == "BARCODE") return one_value(release.barcode);
         if (name == "WEIGHT") return one_value(release.estimated_weight);
-        if (name == "TOTAL_DISCS") return {std::to_string(normalized.discs.size())};
-        if (name == "TOTAL_TRACKS") return {std::to_string(normalized.normalized_track_count)};
+        if (name == "TOTAL_DISCS") return one_value(std::to_string(normalized.discs.size()));
+        if (name == "TOTAL_TRACKS") return one_value(std::to_string(normalized.normalized_track_count));
         if (name == "DISCOGS_USERS_HAVE") return one_value(release.members_have);
         if (name == "DISCOGS_USERS_WANT") return one_value(release.members_want);
         if (name == "DISCOGS_AVG_RATING") return one_value(release.average_rating);
@@ -159,8 +159,8 @@ std::optional<Values> resolve_field(
 
     if (starts_with(field, "TRACK_")) {
         const auto name = field.substr(6);
-        if (name == "NUMBER") return {std::to_string(track.track_number)};
-        if (name == "DISC_TRACK_NUMBER") return {std::to_string(track.disc_track_number)};
+        if (name == "NUMBER") return one_value(std::to_string(track.track_number));
+        if (name == "DISC_TRACK_NUMBER") return one_value(std::to_string(track.disc_track_number));
         if (name == "DISCOGS_TRACK_NUMBER") return one_value(track.original_position);
         if (name == "TITLE") return one_value(track.title);
         if (name == "HEADING") return one_value(track.heading);
@@ -180,8 +180,8 @@ std::optional<Values> resolve_field(
 
     if (starts_with(field, "DISC_")) {
         const auto name = field.substr(5);
-        if (name == "NUMBER") return {std::to_string(disc.disc_number)};
-        if (name == "TOTAL_TRACKS") return {std::to_string(disc.tracks.size())};
+        if (name == "NUMBER") return one_value(std::to_string(disc.disc_number));
+        if (name == "TOTAL_TRACKS") return one_value(std::to_string(disc.tracks.size()));
         if (name == "FORMAT") return one_value(disc.format);
         return std::nullopt;
     }
@@ -404,6 +404,7 @@ bool evaluate_discogs_title_format_expression(
     const std::string& expression,
     metadb_handle_ptr file,
     const discogger::model::Release& release,
+    const discogger::model::TrackNormalizationResult& normalized,
     const discogger::model::Disc& disc,
     const discogger::model::NormalizedTrack& track,
     std::vector<std::string>& values,
