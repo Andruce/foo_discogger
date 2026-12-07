@@ -11,6 +11,7 @@
 namespace discogger::model {
 
 using ExistingTagValues = std::map<std::string, std::vector<std::string>>;
+using TagExpressionState = std::map<std::string, std::string>;
 
 enum class TagPreviewAction { add, update, keep_existing, unchanged };
 
@@ -41,6 +42,7 @@ std::vector<TagMappingDefinition> default_tag_mappings();
 using TagExpressionEvaluator = std::function<bool(
     const std::string& expression,
     std::size_t file_index,
+    TagExpressionState& state,
     std::vector<std::string>& values,
     std::string& error)>;
 
