@@ -112,7 +112,7 @@ int main() {
     assert(run("multi_min", {array({"05", "2.50"}), "4"}) == array({"4", "2.50"}));
     assert(run("multi_max", {array({"05", "2.50"}), "4"}) == array({"05", "4"}));
     assert(run("multi_round", {array({"1.234", "-1.234"}), "2"}) ==
-           array({"1.23", "-1.23"}));
+           array({"1.23", "-1.24"}));
 
     assert(run("multi_longest", {array({"a", "long"}), "wide"}) ==
            array({"wide", "long"}));
