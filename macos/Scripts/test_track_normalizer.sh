@@ -30,7 +30,6 @@ clang++ \
   "$PROJECT_DIR/Tests/DiscogsTagPreviewTests.cpp" \
   -o "$BUILD_DIR/DiscogsTagPreviewTests"
 "$BUILD_DIR/DiscogsMultiValueTests"
-
 clang++ \
   -std=c++20 \
   -Wall -Wextra -pedantic \
