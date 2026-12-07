@@ -225,7 +225,11 @@ bool build_tag_preview(
 
             auto proposed = proposed_values(spec, release, disc, track, normalized);
             const auto& oldValues = existing_values_for(existing, spec.tag_name);
-            if (proposed.empty() && oldValues.empty()) continue;
+            // Keep custom-expression mappings visible while native Title Formatting
+            // evaluation is pending, even though no proposed value can be generated yet.
+            const bool expressionPending = spec.source_field.empty() &&
+                                           !spec.format_expression.empty();
+            if (proposed.empty() && oldValues.empty() && !expressionPending) continue;
 
             TagPreviewRow row;
             row.file_index = fileIndex;
