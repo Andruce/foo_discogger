@@ -23,6 +23,9 @@ static const GUID discogger_tools_group_id =
 static const GUID discogger_database_search_command_id =
     { 0x74b86e13, 0x39ac, 0x4c7e, { 0x90, 0x25, 0x6d, 0xb0, 0xa4, 0x52, 0xf7, 0x1c } };
 
+static const GUID discogger_tag_mapping_command_id =
+    { 0x9d3b7a21, 0x8e4c, 0x4f16, { 0xb2, 0x5d, 0x31, 0x67, 0xa8, 0x4f, 0x20, 0xc3 } };
+
 static NSString * const kSearchKeychainService = @"com.andruce.foo-discogger.discogs";
 static NSString * const kSearchConsumerKeyAccount = @"consumer-key";
 static NSString * const kSearchConsumerSecretAccount = @"consumer-secret";
@@ -2249,4 +2252,48 @@ public:
 };
 
 static service_factory_single_t<discogger_database_search_command> g_discogger_database_search_command;
+
+class discogger_tag_mapping_command : public contextmenu_item_simple {
+public:
+    GUID get_parent() override {
+        return discogger_tools_group_id;
+    }
+
+    unsigned get_num_items() override {
+        return 1;
+    }
+
+    void get_item_name(unsigned p_index, pfc::string_base& p_out) override {
+        if (p_index == 0) p_out = "Configure tag mappings...";
+    }
+
+    GUID get_item_guid(unsigned p_index) override {
+        static const GUID null_guid = {};
+        return p_index == 0 ? discogger_tag_mapping_command_id : null_guid;
+    }
+
+    bool get_item_description(unsigned p_index, pfc::string_base& p_out) override {
+        if (p_index != 0) return false;
+        p_out = "Edit destination tags, Discogs source fields, and write/update policies.";
+        return true;
+    }
+
+    void context_command(unsigned p_index, metadb_handle_list_cref, const GUID&) override {
+        if (p_index != 0 || g_discogsSearchShuttingDown) return;
+        if (g_discogsTagMappingWindows == nil) {
+            g_discogsTagMappingWindows = [[NSMutableArray alloc] init];
+        }
+        PruneClosedTagMappingWindows();
+
+        DiscogsTagMappingWindowController *controller =
+            [[DiscogsTagMappingWindowController alloc]
+                initWithMappings:LoadTagMappings()
+                     completion:^(std::vector<discogger::model::TagMappingDefinition>) {}];
+        if (controller == nil) return;
+        [g_discogsTagMappingWindows addObject:controller];
+        [controller showWindow];
+    }
+};
+
+static service_factory_single_t<discogger_tag_mapping_command> g_discogger_tag_mapping_command;
 
