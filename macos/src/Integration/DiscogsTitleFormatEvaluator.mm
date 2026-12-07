@@ -1,9 +1,11 @@
 #include "DiscogsTitleFormatEvaluator.h"
+#include "../Core/DiscogsMultiValue.h"
 
 #include <algorithm>
 #include <cctype>
 #include <optional>
 #include <string_view>
+#include <stdexcept>
 #include <utility>
 
 namespace {
@@ -383,27 +385,13 @@ public:
             }
             result = std::to_string(is_encoded_array(params[0])
                 ? decode_array(params[0]).size() : 0);
-        } else if (function == "FLATTEN") {
-            if (count != 1) {
-                found = false;
-                return false;
-            }
-            if (!is_encoded_array(params[0])) {
-                result = params[0];
-            } else {
-                Values flattened;
-                for (const auto& item : decode_array(params[0])) {
-                    if (is_encoded_array(item)) {
-                        Values nested = decode_array(item);
-                        flattened.insert(flattened.end(), nested.begin(), nested.end());
-                    } else {
-                        flattened.push_back(item);
-                    }
-                }
-                result = encode_array(flattened);
-            }
         } else {
-            handled = false;
+            std::string functionError;
+            handled = discogger::format::apply_multi_value_function(
+                function, params, result, functionError);
+            if (!handled && !functionError.empty()) {
+                throw std::runtime_error(functionError);
+            }
         }
 
         if (!handled) {
