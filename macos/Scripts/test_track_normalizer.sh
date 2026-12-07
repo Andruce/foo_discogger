@@ -5,48 +5,39 @@ PROJECT_DIR="$(pwd)/macos"
 BUILD_DIR="$PROJECT_DIR/build/tests"
 mkdir -p "$BUILD_DIR"
 
-clang++ \
-  -std=c++20 \
-  -Wall -Wextra -pedantic \
-  -I "$PROJECT_DIR/src/Core" \
+compile_test() {
+  local output="$1"
+  shift
+  clang++ \
+    -std=c++20 \
+    -Wall -Wextra -pedantic \
+    -I "$PROJECT_DIR/src/Core" \
+    "$@" \
+    -o "$BUILD_DIR/$output"
+}
+
+compile_test DiscogsCreditDataTests \
   "$PROJECT_DIR/src/Core/DiscogsCreditData.cpp" \
-  "$PROJECT_DIR/Tests/DiscogsCreditDataTests.cpp" \
-  -o "$BUILD_DIR/DiscogsCreditDataTests"
+  "$PROJECT_DIR/Tests/DiscogsCreditDataTests.cpp"
 
-clang++ \
-  -std=c++20 \
-  -Wall -Wextra -pedantic \
-  -I "$PROJECT_DIR/src/Core" \
+compile_test DiscogsTrackNormalizerTests \
   "$PROJECT_DIR/src/Core/DiscogsTrackNormalizer.cpp" \
-  "$PROJECT_DIR/Tests/DiscogsTrackNormalizerTests.cpp" \
-  -o "$BUILD_DIR/DiscogsCreditDataTests"
-"$BUILD_DIR/DiscogsTrackNormalizerTests"
+  "$PROJECT_DIR/Tests/DiscogsTrackNormalizerTests.cpp"
 
-clang++ \
-  -std=c++20 \
-  -Wall -Wextra -pedantic \
-  -I "$PROJECT_DIR/src/Core" \
+compile_test DiscogsTrackMatcherTests \
   "$PROJECT_DIR/src/Core/DiscogsTrackNormalizer.cpp" \
   "$PROJECT_DIR/src/Core/DiscogsTrackMatcher.cpp" \
-  "$PROJECT_DIR/Tests/DiscogsTrackMatcherTests.cpp" \
-  -o "$BUILD_DIR/DiscogsTrackMatcherTests"
+  "$PROJECT_DIR/Tests/DiscogsTrackMatcherTests.cpp"
 
-clang++ \
-  -std=c++20 \
-  -Wall -Wextra -pedantic \
-  -I "$PROJECT_DIR/src/Core" \
+compile_test DiscogsTagPreviewTests \
   "$PROJECT_DIR/src/Core/DiscogsTagPreview.cpp" \
-  "$PROJECT_DIR/Tests/DiscogsTagPreviewTests.cpp" \
-  -o "$BUILD_DIR/DiscogsTagPreviewTests"
+  "$PROJECT_DIR/Tests/DiscogsTagPreviewTests.cpp"
 
-clang++ \
-  -std=c++20 \
-  -Wall -Wextra -pedantic \
-  -I "$PROJECT_DIR/src/Core" \
+compile_test DiscogsMultiValueTests \
   "$PROJECT_DIR/src/Core/DiscogsMultiValue.cpp" \
-  "$PROJECT_DIR/Tests/DiscogsMultiValueTests.cpp" \
-  -o "$BUILD_DIR/DiscogsMultiValueTests"
+  "$PROJECT_DIR/Tests/DiscogsMultiValueTests.cpp"
 
+"$BUILD_DIR/DiscogsCreditDataTests"
 "$BUILD_DIR/DiscogsTrackNormalizerTests"
 "$BUILD_DIR/DiscogsTrackMatcherTests"
 "$BUILD_DIR/DiscogsTagPreviewTests"
