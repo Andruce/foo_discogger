@@ -2157,7 +2157,7 @@ static void FetchSelectedRelease(NSString *releaseID,
 
                                         return evaluate_discogs_title_format_expression(
                                             expression, selectedFiles[fileIndex].handle,
-                                            parsedRelease, disc, disc.tracks[mapping->track_index],
+                                            parsedRelease, normalized, disc, disc.tracks[mapping->track_index],
                                             values, evaluationError);
                                     };
 
