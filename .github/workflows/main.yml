@@ -7,6 +7,11 @@ on:
     branches: [port/macos-arm64]
   workflow_dispatch:
 
+# Keep only the newest branch build; stale commits need not consume Apple Silicon runners.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
