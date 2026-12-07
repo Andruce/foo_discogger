@@ -13,6 +13,7 @@ bool evaluate_discogs_title_format_expression(
     const std::string& expression,
     metadb_handle_ptr file,
     const discogger::model::Release& release,
+    const discogger::model::TrackNormalizationResult& normalized,
     const discogger::model::Disc& disc,
     const discogger::model::NormalizedTrack& track,
     std::vector<std::string>& values,
