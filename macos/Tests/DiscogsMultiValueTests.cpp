@@ -38,6 +38,12 @@ int main() {
            array({"A1", "", "C3"}));
     assert(run("zip2", {array({"A", "", "C"}), array({"1", "2", "3"})}) ==
            array({"A1", "2", "C3"}));
+
+    assert(run("join", {array({"A", "B"})}) == "A, B");
+    const std::string grouped = array({array({"A", "B"}), array({"C", "D"})});
+    assert(run("join", {grouped, ", "}) == array({"A, B", "C, D"}));
+    assert(run("joinnames", {array({"Alice", "Bob"}), array({"and"})}) == "Alice and Bob");
+    assert(run("joinnames", {grouped, array({"&"})}) == array({"A & B", "C & D"}));
     assert(run("multi_wrap", {array({"A", "B"}), "["}) == array({"[A[", "[B["}));
 
     assert(run("multi_if", {array({"1", "", "0"}), "yes", "no"}) ==
