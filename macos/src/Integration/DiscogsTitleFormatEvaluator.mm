@@ -461,7 +461,12 @@ bool evaluate_discogs_title_format_expression(
         compiled->run_hook(file->get_location(), &fileInfo, &hook, formatted, nullptr);
 
         if (formatted.get_length() != 0) {
-            values.emplace_back(formatted.get_ptr(), formatted.get_length());
+            const std::string formattedValue(formatted.get_ptr(), formatted.get_length());
+            if (is_encoded_array(formattedValue)) {
+                values = decode_array(formattedValue);
+            } else {
+                values.push_back(formattedValue);
+            }
         }
         return true;
     } catch (const std::exception& exception) {
