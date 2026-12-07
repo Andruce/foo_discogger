@@ -327,6 +327,19 @@ int main() {
     assert(!build_tag_write_plan(invalidWriteRows, 1, writePlan, error));
     assert(error.find("outside the current selection") != std::string::npos);
 
+    invalidWriteRows = {
+        TagPreviewRow{0, "DISCOGS_ARTIST_ID", {}, {"artist-123"}, TagPreviewAction::add}
+    };
+    assert(!build_tag_write_plan(invalidWriteRows, 1, writePlan, error));
+    assert(error.find("decimal digits only") != std::string::npos);
+
+    invalidWriteRows = {
+        TagPreviewRow{0, "DISCOGS_LABEL_ID", {}, {"12345", "67890"}, TagPreviewAction::add}
+    };
+    assert(build_tag_write_plan(invalidWriteRows, 1, writePlan, error));
+    assert(writePlan.size() == 1);
+    assert(writePlan[0].proposed_values == std::vector<std::string>({"12345", "67890"}));
+
     // Duplicate target assignments must never yield a tag preview.
     const std::vector<TrackMapping> duplicateMappings = {
         TrackMapping{0, 0, 0, true},
