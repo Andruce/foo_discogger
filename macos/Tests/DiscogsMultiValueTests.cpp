@@ -77,6 +77,46 @@ int main() {
     assert(run("count", {array({"", "0", "1", "yes"})}) == "2");
     assert(run("sum", {array({"1.25", "2.75", ""})}) == "4");
 
+    assert(run("multi_add", {array({"1", "2"}), "3"}) == array({"4", "5"}));
+    assert(run("multi_sub", {array({"5", "3"}), "2"}) == array({"3", "1"}));
+    assert(run("multi_mul", {array({"2", "4"}), "3"}) == array({"6", "12"}));
+    assert(run("multi_div", {array({"6", "8"}), "2"}) == array({"3", "4"}));
+    assert(run("multi_divd", {array({"5", "0"}), "2"}) == array({"2.5", "0"}));
+    assert(run("multi_mod", {array({"5", "8"}), "3"}) == array({"2", "2"}));
+    assert(run("multi_min", {array({"5", "1"}), "3"}) == array({"3", "1"}));
+    assert(run("multi_max", {array({"5", "1"}), "3"}) == array({"5", "3"}));
+    assert(run("multi_round", {array({"1.234", "-1.234"}), "2"}) ==
+           array({"1.23", "-1.23"}));
+
+    assert(run("multi_longest", {array({"a", "long"}), "wide"}) ==
+           array({"wide", "long"}));
+    assert(run("multi_cut", {array({"abcd", "xy"}), "2"}) == array({"ab", "xy"}));
+    assert(run("multi_left", {array({"abcd", "xy"}), "2"}) == array({"ab", "xy"}));
+    assert(run("multi_right", {array({"abcd", "xy"}), "2"}) == array({"cd", "xy"}));
+    assert(run("multi_greater", {array({"3", "1"}), "2"}) == array({"1", ""}));
+    assert(run("multi_longer", {array({"a", "long"}), "wide"}) == array({"1", ""}));
+
+    assert(run("multi_if", {array({"1", "", "0"}), "yes", "no"}) ==
+           array({"yes", "no", "no"}));
+    assert(run("multi_if2", {array({"", "keep"}), "fallback"}) ==
+           array({"fallback", "keep"}));
+    assert(run("multi_or", {array({"", "left"}), "right"}) ==
+           array({"right", "left"}));
+    assert(run("multi_and", {array({"1", "1"}), array({"yes", ""})}) ==
+           array({"1", ""}));
+    assert(run("multi_not", {array({"", "0", "yes"})}) ==
+           array({"1", "1", ""}));
+
+    assert(run("contains", {array({"A", "B"}), "B"}) == "1");
+    assert(run("contains", {array({"A", "B"}), array({"B", "C"})}) ==
+           array({"1", ""}));
+    assert(run("filter", {array({"A", "B", "A", "C"}), array({"A", "C"})}) ==
+           array({"B"}));
+    assert(run("extend", {array({"A", "B"}), array({"C", "D"})}) ==
+           array({"A", "B", "C", "D"}));
+    assert(run("append", {array({"A", "B"}), "C"}) == array({"A", "B", "C"}));
+    assert(run("append", {"A", "B", "C"}) == array({"A", "B", "C"}));
+
     const std::string deeplyNested = array({array({"A", array({"B"})}), "C"});
     assert(run("flatten", {deeplyNested}) == array({"A", "B", "C"}));
 
