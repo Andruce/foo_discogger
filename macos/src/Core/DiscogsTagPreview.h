@@ -23,6 +23,35 @@ struct TagPreviewRow {
     TagPreviewAction action = TagPreviewAction::unchanged;
 };
 
+enum class TagWriteAction { add, replace };
+
+// A mutation is a proposal, not a host write. expected_existing_values is a
+// snapshot guard: the host must re-read metadata and verify it before writing.
+struct TagWriteMutation {
+    std::size_t file_index = 0;
+    std::string tag_name;
+    TagWriteAction action = TagWriteAction::add;
+    std::vector<std::string> expected_existing_values;
+    std::vector<std::string> proposed_values;
+};
+
+using TagWritePlan = std::vector<TagWriteMutation>;
+
+// Converts only explicit Add/Update preview rows into non-destructive mutations.
+// Keep-existing and unchanged rows never appear in the resulting plan.
+bool build_tag_write_plan(
+    const std::vector<TagPreviewRow>& preview_rows,
+    std::size_t selected_file_count,
+    TagWritePlan& output,
+    std::string& error);
+
+// Must be called with a fresh metadata snapshot immediately before each write.
+// It rejects additions that became occupied and updates whose old values changed.
+bool validate_tag_write_precondition(
+    const TagWriteMutation& mutation,
+    const ExistingTagValues& current_metadata,
+    std::string& error);
+
 // format_expression is evaluated by the platform integration when source_field is
 // empty. The portable preview engine receives results through TagExpressionEvaluator.
 struct TagMappingDefinition {
