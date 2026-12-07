@@ -401,7 +401,7 @@ bool apply_multi_value_function(
             if (!check_count(function, params.size(), 2, std::numeric_limits<std::size_t>::max(), error)) return false;
             Value value = params[0];
             auto depthOf = [](const auto& self, const Value& node) -> std::size_t {
-                if (!node.array || node.items.empty()) return 0;
+                if (!node.array) return 0;
                 std::size_t depth = 0;
                 for (const auto& item : node.items) depth = std::max(depth, self(self, item));
                 return depth + 1;
