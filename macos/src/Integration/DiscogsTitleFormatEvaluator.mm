@@ -299,11 +299,13 @@ public:
     DiscogsTitleFormatHook(
         const file_info& fileInfo,
         const std::vector<discogger::model::ExistingTagValues>& selectedFileMetadata,
+        discogger::model::TagExpressionState& expressionState,
         const Release& release,
         const discogger::model::TrackNormalizationResult& normalized,
         const Disc& disc, const NormalizedTrack& track)
         : m_fileInfo(fileInfo), m_selectedFileMetadata(selectedFileMetadata),
-          m_release(release), m_normalized(normalized), m_disc(disc), m_track(track) {}
+          m_expressionState(expressionState), m_release(release),
+          m_normalized(normalized), m_disc(disc), m_track(track) {}
 
     bool process_field(titleformat_text_out* output, const char* name,
                        t_size nameLength, bool& found) override {
@@ -378,7 +380,24 @@ public:
         std::string result;
         bool handled = true;
 
-        if (function == "MULTI_META" || function == "MULTI_META_FILES") {
+        if (function == "PPUT" || function == "PPUTS") {
+            if (count != 2) {
+                found = false;
+                return false;
+            }
+            m_expressionState[params[0]] = params[1];
+            if (function == "PPUT") result = params[1];
+        } else if (function == "PGET") {
+            if (count != 1) {
+                found = false;
+                return false;
+            }
+            const auto stored = m_expressionState.find(params[0]);
+            if (stored == m_expressionState.end()) {
+                throw std::runtime_error("Invalid $pget, unknown: " + params[0]);
+            }
+            result = stored->second;
+        } else if (function == "MULTI_META" || function == "MULTI_META_FILES") {
             if (count != 1) {
                 found = false;
                 return false;
@@ -437,6 +456,7 @@ public:
 private:
     const file_info& m_fileInfo;
     const std::vector<discogger::model::ExistingTagValues>& m_selectedFileMetadata;
+    discogger::model::TagExpressionState& m_expressionState;
     const Release& m_release;
     const discogger::model::TrackNormalizationResult& m_normalized;
     const Disc& m_disc;
@@ -453,6 +473,7 @@ bool evaluate_discogs_title_format_expression(
     const discogger::model::Disc& disc,
     const discogger::model::NormalizedTrack& track,
     const std::vector<discogger::model::ExistingTagValues>& selectedFileMetadata,
+    discogger::model::TagExpressionState& expressionState,
     std::vector<std::string>& values,
     std::string& error) {
     values.clear();
@@ -478,7 +499,8 @@ bool evaluate_discogs_title_format_expression(
         file->get_info(fileInfo);
 
         DiscogsTitleFormatHook hook(
-            fileInfo, selectedFileMetadata, release, normalized, disc, track);
+            fileInfo, selectedFileMetadata, expressionState,
+            release, normalized, disc, track);
         pfc::string8 formatted;
         compiled->run_hook(file->get_location(), &fileInfo, &hook, formatted, nullptr);
 
