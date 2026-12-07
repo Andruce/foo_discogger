@@ -162,6 +162,22 @@ bool values_equal(const std::vector<std::string>& left,
     return left == right;
 }
 
+std::string normalized_tag_key(std::string value) {
+    std::transform(value.begin(), value.end(), value.begin(),
+        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    return value;
+}
+
+bool contains_only_nonblank_values(const std::vector<std::string>& values) {
+    if (values.empty()) return false;
+    for (const auto& value : values) {
+        const bool nonblank = std::any_of(value.begin(), value.end(),
+            [](unsigned char ch) { return std::isspace(ch) == 0; });
+        if (!nonblank) return false;
+    }
+    return true;
+}
+
 } // namespace
 
 std::vector<TagMappingDefinition> default_tag_mappings() {
@@ -286,6 +302,115 @@ bool build_default_tag_preview(
     std::string& error) {
     return build_tag_preview(release, normalized, mappings, existing_by_file,
                              default_tag_mappings(), output, error);
+}
+
+bool build_tag_write_plan(
+    const std::vector<TagPreviewRow>& preview_rows,
+    std::size_t selected_file_count,
+    TagWritePlan& output,
+    std::string& error) {
+    output.clear();
+    std::set<std::pair<std::size_t, std::string>> seenTargets;
+    TagWritePlan plan;
+    plan.reserve(preview_rows.size());
+
+    for (const auto& row : preview_rows) {
+        if (row.file_index >= selected_file_count) {
+            error = "A tag preview row refers to a file outside the current selection.";
+            return false;
+        }
+        if (row.tag_name.empty()) {
+            error = "A tag preview row has an empty destination field name.";
+            return false;
+        }
+
+        if (row.action == TagPreviewAction::keep_existing ||
+            row.action == TagPreviewAction::unchanged) {
+            continue;
+        }
+
+        if (!contains_only_nonblank_values(row.proposed_values)) {
+            error = "A proposed tag value is empty; empty proposals are never written.";
+            return false;
+        }
+
+        TagWriteMutation mutation;
+        mutation.file_index = row.file_index;
+        mutation.tag_name = row.tag_name;
+        mutation.expected_existing_values = row.existing_values;
+        mutation.proposed_values = row.proposed_values;
+
+        if (row.action == TagPreviewAction::add) {
+            if (!row.existing_values.empty()) {
+                error = "An Add operation has existing values; rebuild the preview before writing.";
+                return false;
+            }
+            mutation.action = TagWriteAction::add;
+        } else if (row.action == TagPreviewAction::update) {
+            if (row.existing_values.empty()) {
+                error = "An Update operation has no existing values; rebuild the preview before writing.";
+                return false;
+            }
+            if (values_equal(row.existing_values, row.proposed_values)) {
+                error = "An Update operation contains identical old and proposed values.";
+                return false;
+            }
+            mutation.action = TagWriteAction::replace;
+        } else {
+            error = "The tag preview contains an unsupported write action.";
+            return false;
+        }
+
+        const auto key = std::make_pair(row.file_index, normalized_tag_key(row.tag_name));
+        if (!seenTargets.insert(key).second) {
+            error = "The preview contains multiple write operations for the same tag on one file.";
+            return false;
+        }
+        plan.emplace_back(std::move(mutation));
+    }
+
+    output = std::move(plan);
+    error.clear();
+    return true;
+}
+
+bool validate_tag_write_precondition(
+    const TagWriteMutation& mutation,
+    const ExistingTagValues& current_metadata,
+    std::string& error) {
+    if (mutation.tag_name.empty() ||
+        !contains_only_nonblank_values(mutation.proposed_values)) {
+        error = "The tag write operation is incomplete or contains an empty proposal.";
+        return false;
+    }
+
+    const auto& currentValues = existing_values_for(current_metadata, mutation.tag_name);
+    if (mutation.action == TagWriteAction::add) {
+        if (!mutation.expected_existing_values.empty()) {
+            error = "The Add operation contains an unexpected old-value snapshot.";
+            return false;
+        }
+        if (!currentValues.empty()) {
+            error = "The destination tag has appeared since preview; refusing to overwrite it.";
+            return false;
+        }
+    } else if (mutation.action == TagWriteAction::replace) {
+        if (mutation.expected_existing_values.empty() ||
+            currentValues != mutation.expected_existing_values) {
+            error = "The existing tag values changed since preview; refusing to overwrite them.";
+            return false;
+        }
+        if (values_equal(mutation.expected_existing_values, mutation.proposed_values)) {
+            error = "The proposed replacement is identical to the existing tag values.";
+            return false;
+        }
+    } else {
+        error = "The tag write operation has an unsupported action.";
+        return false;
+    }
+
+    error.clear();
+    return true;
 }
 
 } // namespace discogger::model
