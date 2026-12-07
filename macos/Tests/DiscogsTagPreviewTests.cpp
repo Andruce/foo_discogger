@@ -157,7 +157,8 @@ int main() {
                              expressionMappings, evaluatedRows, error, evaluator));
     const auto *evaluatedExpression = find_row(evaluatedRows, 0, "CUSTOM_EXPRESSION");
     assert(evaluatedExpression != nullptr);
-    assert(evaluatedExpression->proposed_values == std::vector<std::string>{"Second", "custom"});
+    const std::vector<std::string> expectedMultiValues{"Second", "custom"};
+    assert(evaluatedExpression->proposed_values == expectedMultiValues);
     assert(evaluatedExpression->action == TagPreviewAction::add);
     assert(evaluatedFiles == std::vector<std::size_t>({0, 1}));
 
