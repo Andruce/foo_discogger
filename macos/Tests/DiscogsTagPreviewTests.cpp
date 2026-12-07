@@ -147,6 +147,18 @@ int main() {
     assert(rating0 != nullptr && rating0->action == TagPreviewAction::update);
     assert(rating0->proposed_values[0] == "4.5");
 
+    // Update-only mappings do not create a missing field.
+    auto updateOnlyMappings = default_tag_mappings();
+    for (auto& definition : updateOnlyMappings) {
+        if (definition.tag_name == "TITLE") definition.enable_write = false;
+    }
+    std::vector<TagPreviewRow> updateOnlyRows;
+    assert(build_tag_preview(release, normalized, {mappings[0]}, {ExistingTagValues{}},
+                             updateOnlyMappings, updateOnlyRows, error));
+    const auto *updateOnlyTitle = find_row(updateOnlyRows, 0, "TITLE");
+    assert(updateOnlyTitle != nullptr);
+    assert(updateOnlyTitle->action == TagPreviewAction::keep_existing);
+
     const auto *title1 = find_row(rows, 1, "TITLE");
     assert(title1 != nullptr && title1->action == TagPreviewAction::unchanged);
     const auto *trackNumber0 = find_row(rows, 0, "TRACKNUMBER");
