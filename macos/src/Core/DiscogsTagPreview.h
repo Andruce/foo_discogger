@@ -22,8 +22,8 @@ struct TagPreviewRow {
     TagPreviewAction action = TagPreviewAction::unchanged;
 };
 
-// format_expression is reserved for the future native Title Formatting evaluator;
-// the current preview engine does not execute custom expressions.
+// format_expression is evaluated by the platform integration when source_field is
+// empty. The portable preview engine receives results through TagExpressionEvaluator.
 struct TagMappingDefinition {
     std::string tag_name;
     std::string source_field;
