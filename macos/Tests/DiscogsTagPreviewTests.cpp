@@ -115,6 +115,17 @@ int main() {
                              editableMappings, editableRows, error));
     assert(find_row(editableRows, 0, "TITLE") == nullptr);
 
+    // Custom expressions remain visible as pending rows, but are not evaluated.
+    auto expressionMappings = default_tag_mappings();
+    expressionMappings.push_back({"CUSTOM_EXPRESSION", "", "%title% - custom", true, false, false});
+    std::vector<TagPreviewRow> expressionRows;
+    assert(build_tag_preview(release, normalized, {mappings[0]}, {ExistingTagValues{}},
+                             expressionMappings, expressionRows, error));
+    const auto *pendingExpression = find_row(expressionRows, 0, "CUSTOM_EXPRESSION");
+    assert(pendingExpression != nullptr);
+    assert(pendingExpression->proposed_values.empty());
+    assert(pendingExpression->action == TagPreviewAction::keep_existing);
+
     // A renamed destination can still be populated from its selected Discogs source field.
     auto renamedMappings = default_tag_mappings();
     for (auto& definition : renamedMappings) {
