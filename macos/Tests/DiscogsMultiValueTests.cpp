@@ -22,10 +22,6 @@ static std::string array(std::initializer_list<std::string> values) {
     return result;
 }
 
-static std::string nested_array(std::initializer_list<std::string> values) {
-    return array(values);
-}
-
 static std::string run(const std::string& function, const std::vector<std::string>& params) {
     std::string result, error;
     assert(apply_multi_value_function(function, params, result, error));
@@ -47,6 +43,8 @@ int main() {
     assert(run("array", {"A", array({"B", "C"}), "D"}) ==
            array({"A", array({"B", "C"}), "D"}));
     assert(run("arrayn", {"track", "3"}) == array({"track", "track", "track"}));
+    assert(run("arrayn", {array({"A", "B"})}) == array({array({"A", "B"})}));
+    assert(run("flatten", {"single"}) == "single");
 
     assert(run("multi_replace", {artists, " ", "_"}) ==
            array({"_Alice_", "Bob__", "_Carol"}));
@@ -58,6 +56,8 @@ int main() {
     assert(run("multi_istrcmp", {array({"JAZZ", "rock"}), "jazz"}) == array({"1", ""}));
     assert(run("multi_strstr", {array({"Jazz-Rock", "Ambient"}), "Rock"}) == array({"1", ""}));
     assert(run("multi_len", {array({"Jazz", "Ambient"})}) == array({"4", "7"}));
+    assert(run("multi_pad", {array({"1", "22"}), "3"}) == array({"1  ", "22 "}));
+    assert(run("multi_pad_right", {array({"1", "22"}), "3", "0"}) == array({"001", "022"}));
 
     assert(run("any", {array({"", "0", "1"})}) == "1");
     assert(run("all", {array({"1", "yes"})}) == "1");
