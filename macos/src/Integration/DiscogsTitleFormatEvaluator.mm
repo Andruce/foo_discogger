@@ -1,5 +1,6 @@
 #include "DiscogsTitleFormatEvaluator.h"
 #include "../Core/DiscogsMultiValue.h"
+#include "../Core/DiscogsCreditData.h"
 
 #include <algorithm>
 #include <cctype>
@@ -111,6 +112,22 @@ Values format_values(const Release& release, std::string_view property) {
     return result;
 }
 
+Values credit_values(const std::vector<ArtistCredit>& entries,
+                    std::string_view property) {
+    const auto groups = discogger::model::group_credit_entries(entries);
+    Values result;
+    result.reserve(groups.size());
+    for (const auto& group : groups) {
+        if (property == "ROLES") result.push_back(encode_array(group.roles));
+        else if (property == "SHORT_ROLES") result.push_back(encode_array(group.short_roles));
+        else if (property == "ARTISTS_ID") result.push_back(encode_array(group.artist_ids));
+        else if (property == "ARTISTS_NAME") result.push_back(encode_array(group.artist_names));
+        else if (property == "ARTISTS_JOIN") result.push_back(encode_array(group.artist_joins));
+        else return {};
+    }
+    return result;
+}
+
 std::optional<Values> resolve_field(
     std::string_view field,
     const Release& release,
@@ -151,6 +168,7 @@ std::optional<Values> resolve_field(
         if (starts_with(name, "COMPANIES_")) return company_values(release, name.substr(10));
         if (starts_with(name, "SERIES_")) return series_values(release, name.substr(7));
         if (starts_with(name, "FORMATS_")) return format_values(release, name.substr(8));
+        if (starts_with(name, "CREDITS_")) return credit_values(release.extra_artists, name.substr(8));
         return std::nullopt;
     }
 
@@ -178,6 +196,7 @@ std::optional<Values> resolve_field(
             return track.index_duration_seconds < 0 ? Values{} : one_value(std::to_string(track.index_duration_seconds));
         }
         if (name == "INDEXTRACK_DURATION_RAW") return Values{};
+        if (starts_with(name, "CREDITS_")) return credit_values(track.extra_artists, name.substr(8));
         if (starts_with(name, "ARTISTS_")) return artist_values(track.artists, name.substr(8));
         return std::nullopt;
     }
