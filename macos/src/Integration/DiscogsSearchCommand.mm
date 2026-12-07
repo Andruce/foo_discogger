@@ -1235,6 +1235,455 @@ static NSString *TagPreviewActionTitle(
     return @"—";
 }
 
+static NSString * const kTagMappingsDefaultsKey =
+    @"com.andruce.foo-discogger.tag-mappings.v1";
+
+static NSString *TagMappingString(const std::string& value) {
+    return [NSString stringWithUTF8String:value.c_str()] ?: @"";
+}
+
+static std::string TagMappingUTF8(NSString *value) {
+    const char *bytes = value.UTF8String;
+    return bytes != nullptr ? std::string(bytes) : std::string{};
+}
+
+static NSArray<NSString *> *SupportedTagSourceFields(void) {
+    return @[
+        @"ARTIST", @"TITLE", @"ALBUM", @"DATE", @"GENRE", @"ALBUM ARTIST",
+        @"TRACKNUMBER", @"TOTALTRACKS", @"DISCNUMBER", @"TOTALDISCS", @"STYLE",
+        @"DISCOGS_LABEL", @"DISCOGS_CATALOG", @"DISCOGS_COUNTRY",
+        @"DISCOGS_RELEASE_ID", @"DISCOGS_MASTER_RELEASE_ID", @"DISCOGS_ARTIST_ID",
+        @"DISCOGS_LABEL_ID", @"DISCOGS_RELEASED", @"DISCOGS_RELEASE_YEAR",
+        @"DISCOGS_RELEASE_MONTH", @"DISCOGS_RATING", @"DISCOGS_VOTES"
+    ];
+}
+
+static std::vector<discogger::model::TagMappingDefinition> LoadTagMappings(void) {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    id stored = [defaults objectForKey:kTagMappingsDefaultsKey];
+    if (stored == nil) return discogger::model::default_tag_mappings();
+    if (![stored isKindOfClass:[NSArray class]]) {
+        return discogger::model::default_tag_mappings();
+    }
+
+    std::vector<discogger::model::TagMappingDefinition> mappings;
+    for (id item in (NSArray *)stored) {
+        if (![item isKindOfClass:[NSDictionary class]]) continue;
+        NSDictionary *entry = (NSDictionary *)item;
+        NSString *name = [entry[@"tag_name"] isKindOfClass:[NSString class]]
+            ? entry[@"tag_name"] : @"";
+        if (name.length == 0) continue;
+        NSString *source = [entry[@"source_field"] isKindOfClass:[NSString class]]
+            ? entry[@"source_field"] : @"";
+        NSString *expression = [entry[@"format_expression"] isKindOfClass:[NSString class]]
+            ? entry[@"format_expression"] : @"";
+        NSNumber *write = [entry[@"enable_write"] isKindOfClass:[NSNumber class]]
+            ? entry[@"enable_write"] : @YES;
+        NSNumber *update = [entry[@"enable_update"] isKindOfClass:[NSNumber class]]
+            ? entry[@"enable_update"] : @NO;
+        NSNumber *builtin = [entry[@"builtin"] isKindOfClass:[NSNumber class]]
+            ? entry[@"builtin"] : @NO;
+        mappings.push_back({
+            TagMappingUTF8(name),
+            TagMappingUTF8(source),
+            TagMappingUTF8(expression),
+            write.boolValue,
+            update.boolValue,
+            builtin.boolValue
+        });
+    }
+    return mappings;
+}
+
+static void SaveTagMappings(
+    const std::vector<discogger::model::TagMappingDefinition>& mappings) {
+    NSMutableArray<NSDictionary *> *stored = [NSMutableArray arrayWithCapacity:mappings.size()];
+    for (const auto& mapping : mappings) {
+        [stored addObject:@{
+            @"tag_name": TagMappingString(mapping.tag_name),
+            @"source_field": TagMappingString(mapping.source_field),
+            @"format_expression": TagMappingString(mapping.format_expression),
+            @"enable_write": @(mapping.enable_write),
+            @"enable_update": @(mapping.enable_update),
+            @"builtin": @(mapping.builtin)
+        }];
+    }
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setObject:stored forKey:kTagMappingsDefaultsKey];
+    [defaults synchronize];
+}
+
+@class DiscogsTagMappingWindowController;
+static NSMutableArray<DiscogsTagMappingWindowController *> *g_discogsTagMappingWindows = nil;
+
+@interface DiscogsTagMappingWindowController :
+    NSObject <NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate, NSTextFieldDelegate>
+- (instancetype)initWithMappings:(const std::vector<discogger::model::TagMappingDefinition>&)mappings
+                  completion:(void (^)(std::vector<discogger::model::TagMappingDefinition>))completion;
+- (void)showWindow;
+- (BOOL)isWindowClosed;
+- (void)closeForComponentUnload;
+@end
+
+@implementation DiscogsTagMappingWindowController {
+    NSWindow *_window;
+    NSTableView *_tableView;
+    NSTextField *_statusLabel;
+    NSButton *_addButton;
+    NSButton *_removeButton;
+    NSButton *_defaultsButton;
+    NSButton *_saveButton;
+    NSButton *_cancelButton;
+    std::vector<discogger::model::TagMappingDefinition> _mappings;
+    void (^_completion)(std::vector<discogger::model::TagMappingDefinition>);
+    BOOL _windowClosed;
+    BOOL _callbacksDetached;
+}
+
+- (instancetype)initWithMappings:(const std::vector<discogger::model::TagMappingDefinition>&)mappings
+                  completion:(void (^)(std::vector<discogger::model::TagMappingDefinition>))completion {
+    self = [super init];
+    if (self == nil) return nil;
+
+    _mappings = mappings;
+    _completion = [completion copy];
+
+    _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1120, 650)
+                                          styleMask:(NSWindowStyleMaskTitled |
+                                                     NSWindowStyleMaskClosable |
+                                                     NSWindowStyleMaskMiniaturizable |
+                                                     NSWindowStyleMaskResizable)
+                                            backing:NSBackingStoreBuffered
+                                              defer:NO];
+    _window.releasedWhenClosed = NO;
+    _window.title = @"Discogger — Tag mappings";
+    _window.minSize = NSMakeSize(900, 520);
+    _window.delegate = self;
+
+    NSView *content = _window.contentView;
+
+    NSTextField *heading = [NSTextField labelWithString:
+        @"Choose the destination tag, the Discogs field to populate it from, and its write/update policy."];
+    heading.frame = NSMakeRect(20, 610, 1080, 22);
+    heading.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
+    [content addSubview:heading];
+
+    NSTextField *warning = [NSTextField labelWithString:
+        @"Formatting expressions are saved with your mapping but are not evaluated yet by the native macOS port. A selected Discogs source field is required for a generated preview value."];
+    warning.frame = NSMakeRect(20, 578, 1080, 26);
+    warning.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
+    warning.textColor = [NSColor secondaryLabelColor];
+    warning.lineBreakMode = NSLineBreakByWordWrapping;
+    [content addSubview:warning];
+
+    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(20, 88, 1080, 475)];
+    scroll.hasVerticalScroller = YES;
+    scroll.hasHorizontalScroller = YES;
+    scroll.autohidesScrollers = YES;
+    scroll.borderType = NSBezelBorder;
+    scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+
+    _tableView = [[NSTableView alloc] initWithFrame:scroll.bounds];
+    _tableView.usesAlternatingRowBackgroundColors = YES;
+    _tableView.rowHeight = 34.0;
+    _tableView.allowsEmptySelection = NO;
+    _tableView.allowsMultipleSelection = NO;
+    _tableView.columnAutoresizingStyle = NSTableViewLastColumnOnlyAutoresizingStyle;
+    _tableView.dataSource = self;
+    _tableView.delegate = self;
+
+    NSArray<NSDictionary *> *columns = @[
+        @{@"id": @"name", @"title": @"Destination tag", @"width": @190},
+        @{@"id": @"source", @"title": @"Discogs source field", @"width": @190},
+        @{@"id": @"write", @"title": @"Write if blank", @"width": @105},
+        @{@"id": @"update", @"title": @"Update existing", @"width": @110},
+        @{@"id": @"expression", @"title": @"Formatting expression (stored only)", @"width": @455}
+    ];
+    for (NSDictionary *definition in columns) {
+        NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:definition[@"id"]];
+        column.title = definition[@"title"];
+        column.width = [definition[@"width"] doubleValue];
+        column.minWidth = 80.0;
+        [_tableView addTableColumn:column];
+    }
+
+    scroll.documentView = _tableView;
+    [content addSubview:scroll];
+
+    _statusLabel = [NSTextField labelWithString:
+        @"Write adds a tag only when it is absent. Update replaces an existing value. Both may be enabled."];
+    _statusLabel.frame = NSMakeRect(20, 57, 760, 22);
+    _statusLabel.autoresizingMask = NSViewWidthSizable | NSViewMaxYMargin;
+    [content addSubview:_statusLabel];
+
+    _addButton = [NSButton buttonWithTitle:@"Add mapping" target:self action:@selector(addMappingPressed:)];
+    _addButton.frame = NSMakeRect(20, 18, 125, 30);
+    _addButton.autoresizingMask = NSViewMaxYMargin;
+    [content addSubview:_addButton];
+
+    _removeButton = [NSButton buttonWithTitle:@"Remove" target:self action:@selector(removeMappingPressed:)];
+    _removeButton.frame = NSMakeRect(153, 18, 95, 30);
+    _removeButton.autoresizingMask = NSViewMaxYMargin;
+    [content addSubview:_removeButton];
+
+    _defaultsButton = [NSButton buttonWithTitle:@"Restore defaults" target:self action:@selector(restoreDefaultsPressed:)];
+    _defaultsButton.frame = NSMakeRect(260, 18, 135, 30);
+    _defaultsButton.autoresizingMask = NSViewMaxYMargin;
+    [content addSubview:_defaultsButton];
+
+    _cancelButton = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancelPressed:)];
+    _cancelButton.frame = NSMakeRect(890, 18, 90, 30);
+    _cancelButton.autoresizingMask = NSViewMinXMargin | NSViewMaxYMargin;
+    [content addSubview:_cancelButton];
+
+    _saveButton = [NSButton buttonWithTitle:@"Save and preview" target:self action:@selector(savePressed:)];
+    _saveButton.frame = NSMakeRect(990, 18, 110, 30);
+    _saveButton.autoresizingMask = NSViewMinXMargin | NSViewMaxYMargin;
+    _saveButton.keyEquivalent = @"\r";
+    [content addSubview:_saveButton];
+
+    return self;
+}
+
+- (void)showWindow {
+    [_tableView reloadData];
+    if (_mappings.empty()) {
+        _statusLabel.stringValue = @"No mappings configured. Add a mapping or restore defaults.";
+    }
+    [_window center];
+    [_window makeKeyAndOrderFront:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+}
+
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
+    return (NSInteger)_mappings.size();
+}
+
+- (NSView *)tableView:(NSTableView *)tableView
+   viewForTableColumn:(NSTableColumn *)tableColumn
+                  row:(NSInteger)row {
+    if (row < 0 || (std::size_t)row >= _mappings.size()) return nil;
+    auto& mapping = _mappings[(std::size_t)row];
+    NSString *identifier = tableColumn.identifier;
+    NSView *cell = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, tableColumn.width, 34)];
+
+    if ([identifier isEqualToString:@"name"] || [identifier isEqualToString:@"expression"]) {
+        NSString *value = [identifier isEqualToString:@"name"]
+            ? TagMappingString(mapping.tag_name) : TagMappingString(mapping.format_expression);
+        NSTextField *field = [NSTextField textFieldWithString:value];
+        field.frame = NSMakeRect(5, 5, MAX(40.0, tableColumn.width - 10.0), 24);
+        field.tag = row;
+        field.delegate = self;
+        field.identifier = identifier;
+        field.font = [NSFont systemFontOfSize:12.0];
+        [cell addSubview:field];
+    } else if ([identifier isEqualToString:@"source"]) {
+        NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:
+            NSMakeRect(5, 4, MAX(40.0, tableColumn.width - 10.0), 26) pullsDown:NO];
+        [popup addItemWithTitle:@"(none — custom expression)"];
+        NSArray<NSString *> *sources = SupportedTagSourceFields();
+        for (NSString *source in sources) [popup addItemWithTitle:source];
+        if (mapping.source_field.empty()) {
+            [popup selectItemAtIndex:0];
+        } else {
+            NSUInteger sourceIndex = [sources indexOfObject:TagMappingString(mapping.source_field)];
+            if (sourceIndex == NSNotFound) {
+                [popup addItemWithTitle:TagMappingString(mapping.source_field)];
+                [popup selectItemAtIndex:popup.numberOfItems - 1];
+            } else {
+                [popup selectItemAtIndex:(NSInteger)sourceIndex + 1];
+            }
+        }
+        popup.tag = row;
+        popup.target = self;
+        popup.action = @selector(sourceFieldChanged:);
+        [cell addSubview:popup];
+    } else {
+        BOOL isWrite = [identifier isEqualToString:@"write"];
+        NSButton *checkbox = [NSButton buttonWithTitle:@"" target:self
+                                                action:(isWrite ? @selector(writeFlagChanged:)
+                                                                : @selector(updateFlagChanged:))];
+        checkbox.setButtonType = NSSwitchButton;
+        checkbox.state = (isWrite ? mapping.enable_write : mapping.enable_update)
+            ? NSControlStateValueOn : NSControlStateValueOff;
+        checkbox.tag = row;
+        checkbox.frame = NSMakeRect(28, 4, 50, 26);
+        [cell addSubview:checkbox];
+    }
+    return cell;
+}
+
+- (void)controlTextDidEndEditing:(NSNotification *)notification {
+    NSTextField *field = notification.object;
+    NSInteger row = field.tag;
+    if (row < 0 || (std::size_t)row >= _mappings.size()) return;
+    const std::string value = TagMappingUTF8(field.stringValue);
+    if ([field.identifier isEqualToString:@"name"]) {
+        _mappings[(std::size_t)row].tag_name = value;
+    } else if ([field.identifier isEqualToString:@"expression"]) {
+        _mappings[(std::size_t)row].format_expression = value;
+    }
+}
+
+- (void)sourceFieldChanged:(NSPopUpButton *)sender {
+    NSInteger row = sender.tag;
+    if (row < 0 || (std::size_t)row >= _mappings.size()) return;
+    NSString *title = sender.selectedItem.title;
+    _mappings[(std::size_t)row].source_field =
+        [title hasPrefix:@"(none"] ? std::string{} : TagMappingUTF8(title);
+}
+
+- (void)writeFlagChanged:(NSButton *)sender {
+    NSInteger row = sender.tag;
+    if (row >= 0 && (std::size_t)row < _mappings.size()) {
+        _mappings[(std::size_t)row].enable_write = sender.state == NSControlStateValueOn;
+    }
+}
+
+- (void)updateFlagChanged:(NSButton *)sender {
+    NSInteger row = sender.tag;
+    if (row >= 0 && (std::size_t)row < _mappings.size()) {
+        _mappings[(std::size_t)row].enable_update = sender.state == NSControlStateValueOn;
+    }
+}
+
+- (void)addMappingPressed:(id)sender {
+    std::string name = "CUSTOM_TAG";
+    unsigned suffix = 1;
+    auto exists = [&](const std::string& candidate) {
+        return std::any_of(_mappings.begin(), _mappings.end(), [&](const auto& item) {
+            return item.tag_name == candidate;
+        });
+    };
+    while (exists(name)) name = "CUSTOM_TAG_" + std::to_string(suffix++);
+    _mappings.push_back({name, "", "", true, false, false});
+    [_tableView reloadData];
+    NSInteger row = (NSInteger)_mappings.size() - 1;
+    [_tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row]
+            byExtendingSelection:NO];
+    [_tableView scrollRowToVisible:row];
+    _statusLabel.stringValue =
+        @"Custom mappings without a supported Discogs source have no generated value until the native expression evaluator is added.";
+}
+
+- (void)removeMappingPressed:(id)sender {
+    NSInteger row = _tableView.selectedRow;
+    if (row < 0 || (std::size_t)row >= _mappings.size()) return;
+    _mappings.erase(_mappings.begin() + row);
+    [_tableView reloadData];
+}
+
+- (void)restoreDefaultsPressed:(id)sender {
+    _mappings = discogger::model::default_tag_mappings();
+    [_tableView reloadData];
+    _statusLabel.stringValue = @"Built-in defaults restored. Save and preview to keep this configuration.";
+}
+
+- (void)savePressed:(id)sender {
+    // Ending the active field edit sends controlTextDidEndEditing before validation.
+    [_window makeFirstResponder:nil];
+
+    std::set<std::string> seen;
+    for (auto& mapping : _mappings) {
+        NSString *name = [TagMappingString(mapping.tag_name)
+            stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        name = name.uppercaseString;
+        mapping.tag_name = TagMappingUTF8(name);
+        if (mapping.tag_name.empty()) {
+            NSAlert *alert = [[NSAlert alloc] init];
+            alert.alertStyle = NSAlertStyleWarning;
+            alert.messageText = @"A destination tag name is required";
+            alert.informativeText = @"Enter a tag name for every mapping, or remove the empty row.";
+            [alert addButtonWithTitle:@"OK"];
+            [alert runModal];
+            return;
+        }
+        if (!seen.insert(mapping.tag_name).second) {
+            NSAlert *alert = [[NSAlert alloc] init];
+            alert.alertStyle = NSAlertStyleWarning;
+            alert.messageText = @"Duplicate destination tag";
+            alert.informativeText = [NSString stringWithFormat:
+                @"The tag name %@ is used more than once. Each mapping must have a unique destination.",
+                name];
+            [alert addButtonWithTitle:@"OK"];
+            [alert runModal];
+            return;
+        }
+    }
+
+    SaveTagMappings(_mappings);
+    auto completion = _completion;
+    _completion = nil;
+    if (completion != nil) completion(_mappings);
+    [_window close];
+}
+
+- (void)cancelPressed:(id)sender {
+    [_window close];
+}
+
+- (BOOL)isWindowClosed {
+    return _windowClosed;
+}
+
+- (void)detachWindowCallbacks {
+    if (_callbacksDetached) return;
+    _callbacksDetached = YES;
+    _window.delegate = nil;
+    _tableView.delegate = nil;
+    _tableView.dataSource = nil;
+    _addButton.target = nil;
+    _removeButton.target = nil;
+    _defaultsButton.target = nil;
+    _saveButton.target = nil;
+    _cancelButton.target = nil;
+}
+
+- (void)closeForComponentUnload {
+    __attribute__((objc_precise_lifetime))
+    DiscogsTagMappingWindowController *keepAlive = self;
+    if (!_windowClosed) [self detachWindowCallbacks];
+    _completion = nil;
+    NSWindow *window = _window;
+    if (window != nil && !_windowClosed) {
+        [window orderOut:nil];
+        [window close];
+    }
+    _windowClosed = YES;
+    _window = nil;
+    _tableView = nil;
+    _statusLabel = nil;
+    _addButton = nil;
+    _removeButton = nil;
+    _defaultsButton = nil;
+    _saveButton = nil;
+    _cancelButton = nil;
+    _mappings.clear();
+    (void)keepAlive;
+}
+
+- (void)windowWillClose:(NSNotification *)notification {
+    __attribute__((objc_precise_lifetime))
+    DiscogsTagMappingWindowController *keepAlive = self;
+    _windowClosed = YES;
+    [self detachWindowCallbacks];
+    _completion = nil;
+    _mappings.clear();
+    (void)keepAlive;
+}
+
+@end
+
+static void PruneClosedTagMappingWindows(void) {
+    for (NSInteger i = (NSInteger)g_discogsTagMappingWindows.count - 1; i >= 0; --i) {
+        DiscogsTagMappingWindowController *controller =
+            g_discogsTagMappingWindows[(NSUInteger)i];
+        if (controller.isWindowClosed) {
+            [g_discogsTagMappingWindows removeObjectAtIndex:(NSUInteger)i];
+        }
+    }
+}
+
 @class DiscogsTagPreviewWindowController;
 static NSMutableArray<DiscogsTagPreviewWindowController *> *g_discogsTagPreviewWindows = nil;
 
