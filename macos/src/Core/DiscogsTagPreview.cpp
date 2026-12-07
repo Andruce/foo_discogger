@@ -406,6 +406,11 @@ bool validate_tag_write_precondition(
         error = "The tag write operation is incomplete or contains an empty proposal.";
         return false;
     }
+    if (is_discogs_id_tag(mutation.tag_name) &&
+        !contains_only_decimal_ids(mutation.proposed_values)) {
+        error = "Discogs ID fields must contain decimal digits only.";
+        return false;
+    }
 
     const auto& currentValues = existing_values_for(current_metadata, mutation.tag_name);
     if (mutation.action == TagWriteAction::add) {
