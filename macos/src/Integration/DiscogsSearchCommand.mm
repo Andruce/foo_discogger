@@ -7,8 +7,10 @@
 #import "../Core/DiscogsTagPreview.h"
 #import <Security/Security.h>
 
+#include <algorithm>
 #include <cmath>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1503,7 +1505,7 @@ static NSMutableArray<DiscogsTagMappingWindowController *> *g_discogsTagMappingW
         NSButton *checkbox = [NSButton buttonWithTitle:@"" target:self
                                                 action:(isWrite ? @selector(writeFlagChanged:)
                                                                 : @selector(updateFlagChanged:))];
-        checkbox.setButtonType = NSSwitchButton;
+        [checkbox setButtonType:NSSwitchButton];
         checkbox.state = (isWrite ? mapping.enable_write : mapping.enable_update)
             ? NSControlStateValueOn : NSControlStateValueOff;
         checkbox.tag = row;
@@ -1737,7 +1739,7 @@ static NSMutableArray<DiscogsTagPreviewWindowController *> *g_discogsTagPreviewW
     NSView *content = _window.contentView;
 
     NSTextField *heading = [NSTextField labelWithString:
-        @"Read-only preview of the common built-in Discogger tags. No metadata will be changed by this window."];
+        @"Read-only preview using your saved tag mappings. Formatting expressions are stored but not evaluated yet; no metadata will be changed by this window."];
     heading.frame = NSMakeRect(20, 685, 1200, 22);
     heading.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
     [content addSubview:heading];
@@ -1961,6 +1963,15 @@ static void CloseSearchWindowsOnMainThread(void) {
         }
     }
     @autoreleasepool {
+        while (g_discogsTagMappingWindows.count != 0) {
+            DiscogsTagMappingWindowController *controller = g_discogsTagMappingWindows.lastObject;
+            [g_discogsTagMappingWindows removeLastObject];
+            if (!controller.isWindowClosed) {
+                [controller closeForComponentUnload];
+            }
+        }
+    }
+    @autoreleasepool {
         while (g_discogsTagPreviewWindows.count != 0) {
             DiscogsTagPreviewWindowController *controller = g_discogsTagPreviewWindows.lastObject;
             [g_discogsTagPreviewWindows removeLastObject];
@@ -2012,15 +2023,11 @@ ReadSelectedAudioMetadata(metadb_handle_list_cref selectedItems) {
         file.matching.duration_seconds = std::isfinite(duration) && duration >= 0.0
             ? std::round(duration) : -1.0;
 
-        static const char * const previewTagNames[] = {
-            "ARTIST", "TITLE", "ALBUM", "DATE", "GENRE", "ALBUM ARTIST",
-            "TRACKNUMBER", "TOTALTRACKS", "DISCNUMBER", "TOTALDISCS", "STYLE",
-            "DISCOGS_LABEL", "DISCOGS_CATALOG", "DISCOGS_COUNTRY",
-            "DISCOGS_RELEASE_ID", "DISCOGS_MASTER_RELEASE_ID", "DISCOGS_ARTIST_ID",
-            "DISCOGS_LABEL_ID", "DISCOGS_RELEASED", "DISCOGS_RELEASE_YEAR",
-            "DISCOGS_RELEASE_MONTH", "DISCOGS_RATING", "DISCOGS_VOTES"
-        };
-        for (const char *tagName : previewTagNames) {
+        // Snapshot every existing metadata field so user-defined destination tags
+        // can also display their current values in the read-only preview.
+        for (t_size metaIndex = 0; metaIndex < info.meta_get_count(); ++metaIndex) {
+            const char *tagName = info.meta_enum_name(metaIndex);
+            if (tagName == nullptr || tagName[0] == 0) continue;
             const t_size count = info.meta_get_count_by_name(tagName);
             auto& values = file.existing_tags[tagName];
             values.reserve(count);
@@ -2100,42 +2107,58 @@ static void FetchSelectedRelease(NSString *releaseID,
                                            match:match
                                     acceptedBlock:^(NSString *mappingSummary,
                                                     std::vector<discogger::model::TrackMapping> confirmedMappings) {
-                            std::vector<discogger::model::ExistingTagValues> existingByFile;
-                            existingByFile.reserve(selectedFiles.size());
-                            for (const auto& file : selectedFiles) {
-                                existingByFile.push_back(file.existing_tags);
+                            if (g_discogsTagMappingWindows == nil) {
+                                g_discogsTagMappingWindows = [[NSMutableArray alloc] init];
                             }
+                            PruneClosedTagMappingWindows();
 
-                            std::vector<discogger::model::TagPreviewRow> previewRows;
-                            std::string previewError;
-                            if (!discogger::model::build_default_tag_preview(
-                                    parsedRelease, normalized, confirmedMappings,
-                                    existingByFile, previewRows, previewError)) {
-                                NSAlert *previewAlert = [[NSAlert alloc] init];
-                                previewAlert.alertStyle = NSAlertStyleWarning;
-                                previewAlert.messageText = @"Could not build tag preview";
-                                previewAlert.informativeText =
-                                    [NSString stringWithUTF8String:previewError.c_str()]
-                                    ?: @"The confirmed mapping could not be used to generate a preview.";
-                                [previewAlert addButtonWithTitle:@"OK"];
-                                [previewAlert runModal];
-                                return;
-                            }
+                            DiscogsTagMappingWindowController *mappingController =
+                                [[DiscogsTagMappingWindowController alloc]
+                                    initWithMappings:LoadTagMappings()
+                                         completion:^(std::vector<discogger::model::TagMappingDefinition> savedMappings) {
+                                if (g_discogsSearchShuttingDown) return;
 
-                            if (g_discogsTagPreviewWindows == nil) {
-                                g_discogsTagPreviewWindows = [[NSMutableArray alloc] init];
-                            }
-                            PruneClosedTagPreviewWindows();
+                                std::vector<discogger::model::ExistingTagValues> existingByFile;
+                                existingByFile.reserve(selectedFiles.size());
+                                for (const auto& file : selectedFiles) {
+                                    existingByFile.push_back(file.existing_tags);
+                                }
 
-                            DiscogsTagPreviewWindowController *previewController =
-                                [[DiscogsTagPreviewWindowController alloc]
-                                    initWithReleaseTitle:releaseTitle
-                                                  files:selectedFiles
-                                                   rows:previewRows
-                                          mappingSummary:mappingSummary];
-                            if (previewController != nil) {
-                                [g_discogsTagPreviewWindows addObject:previewController];
-                                [previewController showWindow];
+                                std::vector<discogger::model::TagPreviewRow> previewRows;
+                                std::string previewError;
+                                if (!discogger::model::build_tag_preview(
+                                        parsedRelease, normalized, confirmedMappings,
+                                        existingByFile, savedMappings, previewRows, previewError)) {
+                                    NSAlert *previewAlert = [[NSAlert alloc] init];
+                                    previewAlert.alertStyle = NSAlertStyleWarning;
+                                    previewAlert.messageText = @"Could not build tag preview";
+                                    previewAlert.informativeText =
+                                        [NSString stringWithUTF8String:previewError.c_str()]
+                                        ?: @"The confirmed mapping could not be used to generate a preview.";
+                                    [previewAlert addButtonWithTitle:@"OK"];
+                                    [previewAlert runModal];
+                                    return;
+                                }
+
+                                if (g_discogsTagPreviewWindows == nil) {
+                                    g_discogsTagPreviewWindows = [[NSMutableArray alloc] init];
+                                }
+                                PruneClosedTagPreviewWindows();
+
+                                DiscogsTagPreviewWindowController *previewController =
+                                    [[DiscogsTagPreviewWindowController alloc]
+                                        initWithReleaseTitle:releaseTitle
+                                                      files:selectedFiles
+                                                       rows:previewRows
+                                              mappingSummary:mappingSummary];
+                                if (previewController != nil) {
+                                    [g_discogsTagPreviewWindows addObject:previewController];
+                                    [previewController showWindow];
+                                }
+                            }];
+                            if (mappingController != nil) {
+                                [g_discogsTagMappingWindows addObject:mappingController];
+                                [mappingController showWindow];
                             }
                         }];
                     if (controller != nil) {
